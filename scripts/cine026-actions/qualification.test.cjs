@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const { runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, stableWorkload, verifiedCleanup } =
   require("./qualification.cjs");
 
-const sha = "45abb39b8706311dd791a8f09cd904498fb29287";
+const sha = "c8469957a5eaf48f903d478169002115e064c40c";
 const dispatch = {
   GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: "KaisAbiyyi/cinemania",
   GITHUB_REF: "refs/heads/main", GITHUB_RUN_ATTEMPT: "1", DISPATCH_SHA: sha,
@@ -114,6 +114,43 @@ test("transport diagnostics are rebuilt from fixed enumerations and reject malfo
   observeLine(rejected, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(bad));
   assert.equal(rejected.transport, undefined);
   assert.equal(JSON.stringify(rejected).includes("should-not-leak"), false);
+});
+
+test("connection-reuse diagnostics are carried when valid and dropped, never fatal, when malformed", () => {
+  const bucket = (n, maxMs) => ({ count: n, maxMs, over500Ms: 0, maxSinceLastUseMs: 0 });
+  const base = {
+    http: { count: 3, okCount: 3, nonOkCount: 0, maxMs: 450, over1000Ms: 0, over1400Ms: 0 },
+    outcomes: { marked: 3, retry_scheduled: 1, deferred: 0, permanent_rejection: 0 },
+    failures: [{ category: "client_deadline", code: null, phase: "request_written_awaiting_response", ms: 1502, version: 4,
+      startedAt: "2026-11-24T00:00:01.000Z", httpResponseReceived: false, outbox: [],
+      connection: { reuse: "reused", ageMs: 41000, sinceLastUseMs: 9000, address: "should-not-leak" } }],
+    omittedFailures: 0,
+    connections: { new: bucket(1, 300), reused: { ...bucket(2, 450), maxSinceLastUseMs: 9000 }, unobserved: bucket(0, 0), socket: "should-not-leak" },
+  };
+  const state = {};
+  observeLine(state, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(base));
+  assert.deepEqual(state.transport.failures[0].connection, { reuse: "reused", ageMs: 41000, sinceLastUseMs: 9000 });
+  assert.deepEqual(Object.keys(state.transport.connections).sort(), ["new", "reused", "unobserved"]);
+  assert.equal(state.transport.connections.reused.maxSinceLastUseMs, 9000);
+  assert.equal(JSON.stringify(state).includes("should-not-leak"), false);
+
+  // A malformed add-on is dropped; the gate-relevant counters and failures are still read.
+  const damaged = { ...base, connections: { new: { count: -1 } },
+    failures: [{ ...base.failures[0], connection: { reuse: "https://should-not-leak.invalid", ageMs: "x" } }] };
+  const kept = {};
+  observeLine(kept, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(damaged));
+  assert.equal(kept.transport.failures.length, 1);
+  assert.equal("connection" in kept.transport.failures[0], false);
+  assert.equal("connections" in kept.transport, false);
+  assert.equal(JSON.stringify(kept).includes("should-not-leak"), false);
+
+  // A candidate that predates these fields keeps working unchanged.
+  const { connections, ...legacy } = base;
+  legacy.failures = [{ ...base.failures[0], connection: undefined }];
+  const old = {};
+  observeLine(old, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(legacy));
+  assert.equal(old.transport.failures.length, 1);
+  assert.equal("connections" in old.transport, false);
 });
 
 test("an unacknowledged release, stranded process or missing evidence never passes cleanup", () => {
