@@ -135,6 +135,31 @@ async function waitForServer(origin, timeoutMs = 90000) {
   throw new Error(`Timed out waiting for Next.js instance at ${origin}`);
 }
 
+// `next dev` compiles a route on its first request and the database pool connects lazily, so a freshly restarted
+// instance can need several seconds for its first real mutation. waitForServer() only exercises GET /api/rooms/<random
+// uuid> without a cookie, which warms neither the filters route nor the pool. This issues two requests that never write:
+//   1. PATCH .../filters with the correct Origin but no capability cookie, which is rejected before any database access
+//      (so it compiles and loads the route without committing a version or an event);
+//   2. an authenticated GET of the room, which opens the first pooled connection through the same actor lookup.
+// Deadlines are generous on purpose: this measures the cold cost, it must not be capped by the 5 s hint wait.
+async function warmRestartedInstance({ origin, roomId, cookie }) {
+  const timed = async (url, init) => {
+    const startedAt = performance.now();
+    const res = await fetch(url, { ...init, signal: AbortSignal.timeout(60000) });
+    await res.arrayBuffer();
+    return { status: res.status, ms: Math.round(performance.now() - startedAt) };
+  };
+  const route = await timed(`${origin}/api/rooms/${roomId}/filters`, {
+    method: "PATCH",
+    headers: { origin, "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.ok(route.status >= 400 && route.status < 500, `Warm-up PATCH without a capability must be rejected, got ${route.status}`);
+  const read = await timed(`${origin}/api/rooms/${roomId}`, { headers: { cookie } });
+  assert.equal(read.status, 200, "Warm-up authenticated GET must succeed");
+  return { routeStatus: route.status, routeMs: route.ms, readStatus: read.status, readMs: read.ms };
+}
+
 function spawnNextInstance({ cwd, port, env }) {
   const nextBin = path.join(cwd, "node_modules", "next", "dist", "bin", "next");
   const parentGuard = path.join(__dirname, "next-dev-parent-guard.cjs");
@@ -771,6 +796,8 @@ async function main() {
     guest2WsB.resumeRenewal();
     proc1 = spawnNextInstance({ cwd: inst1Dir, port: PORT_1, env: { ...baseAppEnv, PORT: String(PORT_1) } });
     await waitForServer(origin1, 90000);
+    // The first measured request must not also pay the restarted dev server's compile and pool cold start.
+    console.log("CINE026_STEP8_WARMUP " + JSON.stringify(await warmRestartedInstance({ origin: origin1, roomId: room2.roomId, cookie: host2Cookie })));
 
     // 8. Test E: Measured request-to-WebSocket latency over 30 real mutations (Instance 1 -> Postgres -> Realtime -> Guest WS)
     // Refresh outside the no-HTTP recovery window; hosted runs can exceed the
@@ -792,14 +819,22 @@ async function main() {
       currentVersion += 1;
       const sort_by = i % 2 === 0 ? "vote_average.desc" : "popularity.desc";
       const t0 = performance.now();
-      const [res, wsEvent] = await Promise.all([
-        fetch(`${origin1}/api/rooms/${room2.roomId}/filters`, {
-          method: "PATCH",
-          headers: { origin: origin1, cookie: host2Cookie, "content-type": "application/json" },
-          body: JSON.stringify({ sort_by }),
-        }),
-        latencyGuest.waitForVersion(currentVersion, 5000),
-      ]);
+      const first = { status: null, ms: null };
+      let res, wsEvent;
+      try {
+        [res, wsEvent] = await Promise.all([
+          fetch(`${origin1}/api/rooms/${room2.roomId}/filters`, {
+            method: "PATCH",
+            headers: { origin: origin1, cookie: host2Cookie, "content-type": "application/json" },
+            body: JSON.stringify({ sort_by }),
+          }).then(response => { first.status = response.status; first.ms = Math.round(performance.now() - t0); return response; }),
+          latencyGuest.waitForVersion(currentVersion, 5000),
+        ]);
+      } catch (error) {
+        // Without this a timeout cannot tell a slow or failed request from a request that committed but never produced a hint.
+        if (i === 0) console.log("CINE026_STEP8_FIRST " + JSON.stringify({ ...first, hintReceived: false }));
+        throw error;
+      }
       assert.equal(res.status, 200);
       latenciesMs.push(wsEvent.receivedAtMs - t0);
     }
