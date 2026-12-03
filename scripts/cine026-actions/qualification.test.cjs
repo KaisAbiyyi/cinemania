@@ -96,6 +96,34 @@ test("only known fields survive supervisor log capture and the first failure sti
   assert.equal(JSON.stringify(state).includes("should-not-leak"), false);
 });
 
+test("step 8 diagnostics are carried as enumerated statuses and integers, and dropped, never fatal, when malformed", () => {
+  const state = {};
+  observeLine(state, "CINE026_STEP8_WARMUP " + JSON.stringify({ routeStatus: 401, routeMs: 5400, readStatus: 200, readMs: 310, cookie: "should-not-leak" }));
+  observeLine(state, "CINE026_STEP8_FIRST " + JSON.stringify({ status: null, ms: null, hintReceived: false, url: "should-not-leak" }));
+  assert.deepEqual(state.step8, {
+    warmup: { routeStatus: 401, routeMs: 5400, readStatus: 200, readMs: 310 },
+    first: { status: null, ms: null, hintReceived: false },
+  });
+  observeLine(state, "CINE026_STEP8_FIRST " + JSON.stringify({ status: 200, ms: 480, hintReceived: false }));
+  assert.deepEqual(state.step8.first, { status: 200, ms: 480, hintReceived: false });
+  assert.equal(JSON.stringify(state).includes("should-not-leak"), false);
+
+  // Malformed values never replace what was read and never throw.
+  for (const bad of [{ routeStatus: 99, routeMs: 1, readStatus: 200, readMs: 1 }, { routeStatus: 401, routeMs: -1, readStatus: 200, readMs: 1 },
+    { routeStatus: 401, routeMs: 1.5, readStatus: 200, readMs: 1 }, { routeStatus: "401", routeMs: 1, readStatus: 200, readMs: 1 }, null]) {
+    observeLine(state, "CINE026_STEP8_WARMUP " + JSON.stringify(bad));
+  }
+  for (const bad of [{ status: 200, ms: 1, hintReceived: true }, { status: 700, ms: 1, hintReceived: false }, { status: 200, ms: -3, hintReceived: false }, {}]) {
+    observeLine(state, "CINE026_STEP8_FIRST " + JSON.stringify(bad));
+  }
+  assert.equal(state.step8.warmup.routeMs, 5400);
+  assert.deepEqual(state.step8.first, { status: 200, ms: 480, hintReceived: false });
+  observeLine(state, "CINE026_STEP8_WARMUP not-json");
+  const none = {};
+  observeLine(none, "CINE026_STEP8_WARMUP " + JSON.stringify({ routeStatus: 401 }));
+  assert.equal("step8" in none, false);
+});
+
 test("transport diagnostics are rebuilt from fixed enumerations and reject malformed or leaking input", () => {
   const good = {
     http: { count: 8, okCount: 8, nonOkCount: 0, maxMs: 410, over1000Ms: 0, over1400Ms: 0 },

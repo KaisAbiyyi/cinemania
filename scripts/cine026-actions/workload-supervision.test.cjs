@@ -338,6 +338,19 @@ test("a worker recovery proof cannot certify zero failures from an empty termina
   assert.equal(stableWorkload(result), false);
 });
 
+test("the Gate B step 8 diagnostics reach the evidence through the supervisor relay and nothing beside them", async () => {
+  const f = fakeSupervisor();
+  f.line("CINE026_STEP8_WARMUP " + JSON.stringify({ routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 }));
+  f.line("CINE026_STEP8_FIRST " + JSON.stringify({ status: 200, ms: 900, hintReceived: false }));
+  f.line("CINE026_STEP8_OTHER " + JSON.stringify({ routeStatus: 401, routeMs: 1, readStatus: 200, readMs: 1 }));
+  f.terminal(0, transport);
+  const result = await f.done;
+  assert.deepEqual(result.step8, {
+    warmup: { routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 },
+    first: { status: 200, ms: 900, hintReceived: false },
+  });
+});
+
 test("an unsolicited supervisor stop cannot pass even with exit 0 and complete cleanup", async () => {
   const f = fakeSupervisor();
   f.line("CINE026_SUPERVISOR_PHASE teardown");
