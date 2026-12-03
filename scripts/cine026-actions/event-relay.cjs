@@ -34,6 +34,9 @@ const errorName = oneOf(...ERROR_NAMES);
 const siteCode = nullable(value => typeof value === "string" && CODE_TOKEN.test(value));
 const siteFile = nullable(value => typeof value === "string" && FILE_TOKEN.test(value));
 const siteLine = nullable(int(10_000_000, 1));
+// The version a timed-out wait was for, and the count and highest version it had received (see WS_WAIT).
+const siteVersion = nullable(int(10_000_000));
+const siteCount = nullable(int(1_000_000));
 const steps = { api: counter, expect: counter, step: counter, hook: counter, fixture: counter, other: counter };
 
 const SCHEMAS = {
@@ -53,7 +56,7 @@ const SCHEMAS = {
     eof: { kind, n: generation, stream: oneOf("out", "err"), forwarded: tally, dropped: tally },
     kill: { kind, n: generation, signal: oneOf("SIGKILL", "SIGTERM", "SIGINT", "other") },
     failure_site: { name: errorName, code: siteCode, f1: siteFile, l1: siteLine, f2: siteFile, l2: siteLine,
-      f3: siteFile, l3: siteLine },
+      f3: siteFile, l3: siteLine, want: siteVersion, seenMax: siteVersion, seenCount: siteCount },
   },
 };
 

@@ -288,7 +288,7 @@ const FAILED_RUN = [
 test("a failed Gate B script reports where it stopped, as enumerations and line numbers only", async () => {
   const nested = await runWorkloadLines(["--worker-qualification"], FAILED_RUN);
   assert.deepEqual(nested, ['CINE026_NESTED {"ev":"failure_site","name":"AssertionError","code":"ERR_ASSERTION",' +
-    '"f1":"two-instance-qualification.cjs","l1":802,"f2":"two-instance-qualification.cjs","l2":885,"f3":null,"l3":null}']);
+    '"f1":"two-instance-qualification.cjs","l1":802,"f2":"two-instance-qualification.cjs","l2":885,"f3":null,"l3":null,"want":null,"seenMax":null,"seenCount":null}']);
   assert.ok(!nested.join("\n").includes("hunter2"));
 });
 

@@ -8,8 +8,9 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { createRelay, failureSiteLine } = require("./event-relay.cjs");
 const { kindOf, sanitizeLine, createFailureSiteReader } = require("./nested-stream-lines.cjs");
+const NO_WS = { want: null, seenMax: null, seenCount: null };
 const { observeProgressLine } = require("./workload-progress.cjs");
-const { EXPECTED_NESTED, nestedProblems } = require("./qualification.cjs");
+const { EXPECTED_NESTED, nestedProblems, failureSiteText } = require("./qualification.cjs");
 
 const TAP = path.join(__dirname, "nested-stream-tap.cjs");
 const CANARY = "hunter2-SECRET-db.project.supabase.co/room/9f1c";
@@ -49,7 +50,7 @@ test("the Gate B failure site keeps only the error class, a code token and repos
   const sites = SITE_STACK.map(line => reader.read(line)).filter(Boolean);
   assert.equal(sites.length, 1);
   assert.deepEqual(sites[0], { name: "AssertionError", code: "ERR_ASSERTION",
-    f1: "two-instance-qualification.cjs", l1: 802, f2: "helpers.mjs", l2: 41, f3: "run.cjs", l3: 12 });
+    f1: "two-instance-qualification.cjs", l1: 802, f2: "helpers.mjs", l2: 41, f3: "run.cjs", l3: 12, ...NO_WS });
   assert.equal(reader.read("    at main (/x/two-instance-qualification.cjs:1:1)"), null, "a site is reported once");
   assert.equal(reader.flush(), null);
 });
@@ -59,11 +60,11 @@ test("a failure site is reported at the end of the process when fewer than three
   assert.equal(reader.read("Two-instance qualification failed: Error: Authority commit fault timed out"), null);
   assert.equal(reader.read("    at Timeout._onTimeout (/home/runner/work/cinemania/cinemania/candidate/tests/local-supabase/two-instance-qualification.cjs:225:48)"), null);
   assert.deepEqual(reader.flush(), { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 225,
-    f2: null, l2: null, f3: null, l3: null });
+    f2: null, l2: null, f3: null, l3: null, ...NO_WS });
   assert.equal(createFailureSiteReader().flush(), null, "no header, no site");
   const other = createFailureSiteReader();
   other.read("Two-instance qualification failed: DOMException [TimeoutError]: The operation was aborted due to timeout");
-  assert.deepEqual(other.flush(), { name: "other", code: "TimeoutError", f1: null, l1: null, f2: null, l2: null, f3: null, l3: null });
+  assert.deepEqual(other.flush(), { name: "other", code: "TimeoutError", f1: null, l1: null, f2: null, l2: null, f3: null, l3: null, ...NO_WS });
 });
 
 test("nothing from the message, the paths or hostile text can leave through a failure site", () => {
@@ -79,7 +80,7 @@ test("nothing from the message, the paths or hostile text can leave through a fa
   for (const line of hostile) site = reader.read(line) ?? site;
   site ??= reader.flush();
   assert.deepEqual(site, { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 9,
-    f2: null, l2: null, f3: null, l3: null });
+    f2: null, l2: null, f3: null, l3: null, ...NO_WS });
   const emitted = failureSiteLine(site);
   assert.ok(!/hunter2|SECRET|supabase\.co|9f1c|tap_ready/.test(emitted), emitted);
   assert.equal(failureSiteLine({ ...site, name: CANARY }), null, "an unlisted error class is refused");
@@ -102,11 +103,11 @@ function readSite(lines) {
 }
 
 const CANDIDATE = "/home/runner/work/cinemania/cinemania/candidate";
-const NO_FRAMES = { f1: null, l1: null, f2: null, l2: null, f3: null, l3: null };
+const NO_FRAMES = { f1: null, l1: null, f2: null, l2: null, f3: null, l3: null, ...NO_WS };
 
 test("the failure header is recognised with an empty message, a digit in the class name and a bare code", () => {
   const frame = `    at run (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:9:2)`;
-  const first = { f1: "two-instance-qualification.cjs", l1: 9, f2: null, l2: null, f3: null, l3: null };
+  const first = { f1: "two-instance-qualification.cjs", l1: 9, f2: null, l2: null, f3: null, l3: null, ...NO_WS };
   assert.deepEqual(readSite(["Two-instance qualification failed: Error", frame]), { name: "Error", code: null, ...first });
   assert.deepEqual(readSite(["Two-instance qualification failed: Http2Error [ERR_HTTP2_X]: boom", frame]),
     { name: "other", code: "ERR_HTTP2_X", ...first });
@@ -122,7 +123,7 @@ test("a long message or assertion diff before the stack does not use up the allo
   for (let i = 0; i < 420; i++) lines.push(`+   { id: ${i}, name: 'row ${i}' },`);
   lines.push(`    at main (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:406:7)`);
   assert.deepEqual(readSite(lines), { name: "AssertionError", code: "ERR_ASSERTION", f1: "two-instance-qualification.cjs", l1: 406,
-    f2: null, l2: null, f3: null, l3: null });
+    f2: null, l2: null, f3: null, l3: null, ...NO_WS });
   const flood = ["Two-instance qualification failed: Error: x"];
   for (let i = 0; i < 5_000; i++) flood.push("noise");
   flood.push(`    at main (${CANDIDATE}/tests/a.cjs:1:1)`);
@@ -140,14 +141,14 @@ test("only frames of the candidate's own tests and scripts are kept, never a nes
     "    at b (/tmp/not-candidate/scripts/ok.js:5:5)",
     "    at c (/tmp/xcandidate/tests/ok.js:5:5)",
     `    at d (file://${CANDIDATE}/tests/local-supabase/helpers.mjs?tsx-namespace=1:41:9)`,
-  ]), { name: "Error", code: null, f1: "helpers.mjs", l1: 41, f2: null, l2: null, f3: null, l3: null });
+  ]), { name: "Error", code: null, f1: "helpers.mjs", l1: 41, f2: null, l2: null, f3: null, l3: null, ...NO_WS });
   assert.deepEqual(readSite([
     "Two-instance qualification failed: Error: outer",
     `    at a (${CANDIDATE}/tests/outer.cjs:1:1)`,
     "    at process.processTicksAndRejections (node:internal/process/task_queues:105:5) {",
     "  [cause]: Error: inner",
     `      at b (${CANDIDATE}/tests/inner.cjs:2:2)`,
-  ]), { name: "Error", code: null, f1: "outer.cjs", l1: 1, f2: null, l2: null, f3: null, l3: null }, "the stack ends at the first non-frame line");
+  ]), { name: "Error", code: null, f1: "outer.cjs", l1: 1, f2: null, l2: null, f3: null, l3: null, ...NO_WS }, "the stack ends at the first non-frame line");
 });
 
 test("a path with a space or a parenthesis loses its frame instead of leaking or breaking the reader", () => {
@@ -157,12 +158,12 @@ test("a path with a space or a parenthesis loses its frame instead of leaking or
     "    at b (/home/me/dir (1)/candidate/tests/b.cjs:2:2)",
     `    at c (${CANDIDATE}/tests/c.cjs:3:3)`,
   ]);
-  assert.deepEqual(site, { name: "Error", code: null, f1: "c.cjs", l1: 3, f2: null, l2: null, f3: null, l3: null });
+  assert.deepEqual(site, { name: "Error", code: null, f1: "c.cjs", l1: 3, f2: null, l2: null, f3: null, l3: null, ...NO_WS });
 });
 
 test("a failure site is stored once in the ledger and never changes which generations count as complete", () => {
   const site = { name: "AssertionError", code: "ERR_ASSERTION", f1: "two-instance-qualification.cjs", l1: 802,
-    f2: null, l2: null, f3: null, l3: null };
+    f2: null, l2: null, f3: null, l3: null, ...NO_WS };
   const line = failureSiteLine(site);
   assert.match(line, /^CINE026_NESTED {"ev":"failure_site",/);
   const context = { startedMs: 0, nowMs: () => 1 };
@@ -184,7 +185,7 @@ test("a failure site is stored once in the ledger and never changes which genera
 
 test("the relay accepts a failure site only in the exact schema", () => {
   const relay = createRelay({ gateB: true });
-  const line = failureSiteLine({ name: "Error", code: null, f1: "x.cjs", l1: 5, f2: null, l2: null, f3: null, l3: null });
+  const line = failureSiteLine({ name: "Error", code: null, f1: "x.cjs", l1: 5, f2: null, l2: null, f3: null, l3: null, ...NO_WS });
   assert.equal(relay(line, true), line);
   assert.equal(relay(line.replace('"l1":5', '"l1":"5"'), true), 'CINE026_NESTED {"ev":"rejected"}');
   const progress = createRelay({ gateB: false });
@@ -467,4 +468,55 @@ test("real next dev stopped like Gate B stops it: observations are recorded, and
     // Best effort: never leave a server behind on the runner or the developer machine.
     if (posix) { try { process.kill(-parent.pid, "SIGKILL"); } catch { /* group already gone */ } }
   }
+});
+
+test("a timed-out wait for a broadcast hint reports only the version waited for and what had been received", () => {
+  const frame = `    at Timeout._onTimeout (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:357:9)`;
+  const wait = { want: 9, seenMax: 8, seenCount: 3 };
+  assert.deepEqual(readSite(["Two-instance qualification failed: Error: Timed out waiting for WS version 9; saw [6,7,8]", frame]),
+    { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 357, f2: null, l2: null, f3: null, l3: null, ...wait });
+  assert.deepEqual(readSite(["Two-instance qualification failed: Error: Timed out waiting for WS version 8; saw []", frame]),
+    { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 357, f2: null, l2: null, f3: null, l3: null,
+      want: 8, seenMax: null, seenCount: 0 }, "nothing received is a count of zero");
+  assert.deepEqual(readSite(["Two-instance qualification failed: Error: Timed out waiting for WS version 8; saw [1,,3]", frame]),
+    { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 357, f2: null, l2: null, f3: null, l3: null,
+      want: 8, seenMax: 3, seenCount: 2 }, "a hint without a version is not counted");
+  assert.equal(readSite(["Two-instance qualification failed: Error: Timed out waiting for WS version 99999999; saw [1]", frame]).want, null,
+    "a version of more than seven digits is not read");
+  assert.equal(readSite(["Two-instance qualification failed: Error: Timed out waiting for WS version 9; saw [1,x]", frame]).want, null,
+    "anything but digits and commas in the list is not read");
+  assert.equal(readSite(["Two-instance qualification failed: Error: another message", frame]).want, null);
+  assert.equal(readSite([frame, "Timed out waiting for WS version 9; saw [1]"]), null, "the sentence counts only on the failure header line");
+});
+
+test("the wait sentence cannot carry anything but integers into the site", () => {
+  const site = readSite([`Two-instance qualification failed: Error: ${CANARY} Timed out waiting for WS version 12; saw [1,2] ${CANARY}`,
+    `    at run (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:9:2)`]);
+  assert.deepEqual(site, { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 9, f2: null, l2: null, f3: null, l3: null,
+    want: 12, seenMax: 2, seenCount: 2 });
+  const emitted = failureSiteLine(site);
+  assert.ok(!/hunter2|SECRET|supabase\.co|9f1c/.test(emitted), emitted);
+  assert.equal(failureSiteLine({ ...site, want: "12" }), null, "a version must be an integer");
+  assert.equal(failureSiteLine({ ...site, seenMax: -1 }), null);
+  assert.equal(failureSiteLine({ ...site, seenCount: 1.5 }), null);
+  const { want, ...incomplete } = site;
+  assert.equal(failureSiteLine(incomplete), null, "a missing field rejects the event");
+  const state = {};
+  const context = { startedMs: 0, nowMs: () => 1 };
+  observeProgressLine(state, 'CINE026_NESTED {"ev":"tap_ready"}', context);
+  assert.equal(observeProgressLine(state, emitted, context), true);
+  assert.deepEqual(state.progress.nested.failureSite, site);
+  const forged = {};
+  observeProgressLine(forged, 'CINE026_NESTED {"ev":"tap_ready"}', context);
+  observeProgressLine(forged, emitted.replace('"want":12', '"want":"12"'), context);
+  assert.equal(forged.progress.nested.failureSite, null, "the ledger refuses a version that is not an integer");
+});
+
+test("the summary line names the version a failed wait was for", () => {
+  const frames = { f1: "two-instance-qualification.cjs", l1: 357, f2: null, l2: null, f3: null, l3: null };
+  assert.equal(failureSiteText({ name: "Error", code: null, ...frames, want: 9, seenMax: 8, seenCount: 3 }),
+    "Error at two-instance-qualification.cjs:357; waiting for WS version 9, received 3 (highest 8)");
+  assert.equal(failureSiteText({ name: "Error", code: null, ...frames, want: 9, seenMax: null, seenCount: 0 }),
+    "Error at two-instance-qualification.cjs:357; waiting for WS version 9, received 0");
+  assert.equal(failureSiteText({ name: "Error", code: null, ...frames, ...NO_WS }), "Error at two-instance-qualification.cjs:357");
 });
