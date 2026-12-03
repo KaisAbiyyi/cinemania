@@ -26,7 +26,7 @@ const transport = {
   http: { count: 8, okCount: 8, nonOkCount: 0, maxMs: 415, over1000Ms: 0, over1400Ms: 0 },
   outcomes: { marked: 8, retry_scheduled: 0, deferred: 0, permanent_rejection: 0 }, failures: [], omittedFailures: 0,
 };
-const worker = { appCommit: "c8469957a5eaf48f903d478169002115e064c40c", versions: [6, 7],
+const worker = { appCommit: "a223b31c9afc6f55da2df041a0a0b6ad6c6e7c33", versions: [6, 7],
   receiptToPrivateHintMs: [12, 13], receiptToDurableReadbackMs: [19, 21] };
 const report = { valid: true };
 
