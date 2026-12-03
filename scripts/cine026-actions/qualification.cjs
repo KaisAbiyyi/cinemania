@@ -399,6 +399,13 @@ function hasTransportEvidence(result) {
 // (nested-stream-tap.test.cjs) counts these call sites in the pinned source so a repin cannot silently change them.
 const EXPECTED_NESTED = Object.freeze({ app: 3, worker: 5, fault: 2 });
 
+// The Gate B failure site as one line of text: error class, optional code, and the frames as file:line, innermost
+// first. Every value was validated against its allowlist when the progress ledger stored it.
+function failureSiteText(site) {
+  const frames = [1, 2, 3].filter(index => site["f" + index] !== null).map(index => site["f" + index] + ":" + site["l" + index]);
+  return site.name + (site.code ? " [" + site.code + "]" : "") + (frames.length ? " at " + frames.join(" <- ") : "");
+}
+
 // Why the nested evidence of a Gate B result is not complete, as enumerations. An empty list means every expected
 // generation was reported with its output attached (the fault committers run with ignored stdio by design), ended
 // with a terminal record, was not an unexpected crash, and every forwarded line was received. Intentional kills
@@ -525,6 +532,7 @@ function summarize(evidence) {
         "; dispatched in db >= " + w.progress.dispatched.lowerBound + ", marked " + (w.transport?.outcomes?.marked ?? "n/a") +
         ", http 2xx " + (w.transport?.http?.okCount ?? "n/a") + "; failures recorded in db >= " + w.progress.retried.lowerBound +
         ", observed " + (w.transport ? w.transport.outcomes.retry_scheduled + w.transport.outcomes.permanent_rejection : "n/a") : "") +
+      (w.progress?.nested?.failureSite ? "; failure site " + failureSiteText(w.progress.nested.failureSite) : "") +
       (w.transportProblems?.length ? "; transport evidence incomplete: " + w.transportProblems.join(", ") : "") + "."),
     ...(evidence.warmup ? ["Realtime warm-up (qualification-only): " + evidence.warmup.status + "; " +
       evidence.warmup.requests.map(r => r.id + " " + (r.http ?? r.failure) + " " + r.ms + " ms").join(", ") + "."] : []),
@@ -535,7 +543,8 @@ function summarize(evidence) {
       evidence.probe.concurrentMaxMs + " ms. Diagnostic only: not Gate A-D acceptance."] : []),
     ...(SCOPES[evidence.mode] ? ["Scope: " + SCOPES[evidence.mode] + " only. The other gates were intentionally not run; this is " +
       "not A-D acceptance on its own (see the aggregate mode)."] : []),
-    "", "Evidence contains allowlisted counts and timings only.", ""].join("\n");
+    "", "Evidence contains allowlisted counts and timings only, plus, for a failed Gate B script, an error class and " +
+      "repository file:line frames.", ""].join("\n");
 }
 
 // One-gate dispatch modes: the gate each one runs, its scope label and its own success verdict. A scoped pass is

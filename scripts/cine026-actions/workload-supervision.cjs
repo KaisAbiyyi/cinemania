@@ -7,7 +7,8 @@ const { createInterface } = require("node:readline");
 const { setTimeout: delay } = require("node:timers/promises");
 const { RUN_END_GRACE_MS } = require("./execution-budget.cjs");
 const { classifyProgress } = require("./workload-progress.cjs");
-const { createRelay } = require("./event-relay.cjs");
+const { createRelay, failureSiteLine } = require("./event-relay.cjs");
+const { createFailureSiteReader } = require("./nested-stream-lines.cjs");
 
 const EXECUTION_MINUTES = { A: 7, B: 19, C: 55 };
 const CLEANUP_MS = 240_000;
@@ -235,6 +236,12 @@ async function runSupervisor({
   let stopped = false;
   let lastSnapshot = -Infinity;
   const relay = createRelay({ gateB: args[0] === "--worker-qualification" });
+  // Gate B only: where the workload script stopped, rebuilt from enumerations and line numbers (never its text).
+  const siteReader = createFailureSiteReader();
+  function emitSite(site) {
+    const line = site && failureSiteLine(site);
+    if (line) emit(line);
+  }
   function snapshot() {
     lastSnapshot = now();
     emit("CINE026_TRANSPORT_PARTIAL " + JSON.stringify(diagnostics.summary()));
@@ -298,6 +305,7 @@ async function runSupervisor({
           // Progress and nested events reach the outer reader only through this relay.
           const relayed = relay(line, kind === "workload");
           if (relayed) emit(relayed);
+          if (kind === "workload" && args[0] === "--worker-qualification") emitSite(siteReader.read(line));
           const attemptFailed = line.includes("[CINEMATCH_REALTIME_ATTEMPT]") && line.includes('"kind":"transport"');
           if (attemptFailed || (line.includes("[CINEMATCH_REALTIME_") && now() - lastSnapshot >= 5_000)) snapshot();
           // The outer runner rebuilds the worker proof from its allowlist.
@@ -312,6 +320,7 @@ async function runSupervisor({
           },
           done: child.done.then(code => {
             children.delete(child);
+            if (kind === "workload" && args[0] === "--worker-qualification") emitSite(siteReader.flush());
             if (kind !== "build" || code !== 0) teardown();
             return code;
           }),

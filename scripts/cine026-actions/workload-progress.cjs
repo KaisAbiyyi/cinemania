@@ -15,6 +15,7 @@
 // a child cannot make a stalled run look alive by claiming a time.
 
 const { STALL_MS } = require("./execution-budget.cjs");
+const { ERROR_NAMES, CODE_TOKEN, FILE_TOKEN } = require("./nested-stream-lines.cjs");
 
 const PREFIXES = /^(CINE026_PROGRESS|CINE026_DB_SAMPLE|CINE026_NESTED|CINE026_PUBLISH_FIRST) (.+)$/;
 const CASE_STATUSES = new Set(["passed", "failed", "timedOut", "skipped", "interrupted"]);
@@ -40,7 +41,7 @@ function createProgress() {
     retried: { lowerBound: 0, last: null },
     runEnd: null, lastSignalAfterMs: null, reporter: { total: null, rejected: 0 },
     nested: { tapReady: false, generations: { app: 0, worker: 0, fault: 0 }, streams: [], received: 0,
-      invalid: { duplicate: 0, orphan: 0, outOfOrder: 0, overflow: 0, rejected: 0 } },
+      invalid: { duplicate: 0, orphan: 0, outOfOrder: 0, overflow: 0, rejected: 0 }, failureSite: null },
     firstPublish: null,
   };
 }
@@ -168,6 +169,24 @@ function observeSample(progress, payload, afterMs) {
   return true;
 }
 
+// Exactly the fields of a failure site, each from its allowlist; anything else rejects the event as a whole.
+function readFailureSite(payload) {
+  const names = ["ev", "name", "code", "f1", "l1", "f2", "l2", "f3", "l3"];
+  if (Object.keys(payload).length !== names.length || !names.every(name => Object.hasOwn(payload, name))) return null;
+  if (!ERROR_NAMES.includes(payload.name)) return null;
+  if (!(payload.code === null || (typeof payload.code === "string" && CODE_TOKEN.test(payload.code)))) return null;
+  const site = { name: payload.name, code: payload.code };
+  for (const index of [1, 2, 3]) {
+    const file = payload["f" + index];
+    const line = payload["l" + index];
+    const absent = file === null && line === null;
+    if (!absent && !(typeof file === "string" && FILE_TOKEN.test(file) && Number.isSafeInteger(line) && line >= 1 && line <= 10_000_000)) return null;
+    site["f" + index] = file;
+    site["l" + index] = line;
+  }
+  return site;
+}
+
 // Lifecycle accounting for nested processes. Anything that does not fit the lifecycle is counted in `invalid`
 // (never repaired or ignored), so the evidence reader can refuse it: a duplicate spawn, an event for a process
 // that was never reported (out of order), a generation that skips a number, a table overflow, a malformed event.
@@ -178,6 +197,15 @@ function observeNested(progress, payload) {
   if (payload.ev === "tap_ready") {
     if (nested.tapReady) return flag("duplicate");
     nested.tapReady = true;
+    return true;
+  }
+  // Where the Gate B script stopped. It is not a process, so it has no kind or generation. Stored only as the
+  // enumerations and integers below, and only once. It never changes which generations count as complete.
+  if (payload.ev === "failure_site") {
+    const site = readFailureSite(payload);
+    if (!site) return false;
+    if (nested.failureSite) return flag("duplicate");
+    nested.failureSite = site;
     return true;
   }
   if (!STREAM_KINDS.has(payload.kind) || !Number.isSafeInteger(payload.n) || payload.n < 1 || payload.n > 64) return false;

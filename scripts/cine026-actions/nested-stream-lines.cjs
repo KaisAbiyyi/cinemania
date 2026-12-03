@@ -14,12 +14,99 @@ const RECORD_LINE = /\[CINEMATCH_REALTIME_(ATTEMPT|OUTBOX)\] (\{[^\n]*\})\s*$/;
 const FAILURE_LINE = /\[CINEMATCH_REALTIME_ATTEMPT_FAILURE\] (transport|status)\b/;
 const CONNECTION_LINE = /\[CINEMATCH_DB_CONNECTION_ERROR\]\s*(\{[^\n]*\})?/;
 
+// The authority-commit fault helper the pinned Gate B writes and runs. It is matched by its exact file name: a bare
+// /fault/i also matches "de-fault" in the arguments of the browser that Playwright launches (for example
+// --disable-default-apps), which then counted as a third fault generation.
+const FAULT_HELPER = /cine018-commit-fault\.ts/;
+
 function kindOf(command, args) {
   const text = [command, ...(Array.isArray(args) ? args : [])].map(String).join(" ");
   if (/\bnext\b.*\bdev\b|\bnext(?:\.js)?\b.* start\b/.test(text) || /dist[\\/]bin[\\/]next\b/.test(text)) return "app";
   if (text.includes("scripts/realtime-worker.ts")) return "worker";
-  if (/fault/i.test(text)) return "fault";
+  if (FAULT_HELPER.test(text)) return "fault";
   return "other";
+}
+
+// Where the Gate B script stopped, as enumerations and integers only. The script prints its failure as
+// "Two-instance qualification failed: <error>" followed by the stack. Nothing of that text is kept except the error
+// class (from a fixed list), an error code token, and up to three stack frames reduced to a file name and a line
+// number. The message, the paths and the frames of dependencies are dropped. A frame is only recognised as a stack
+// line, never copied. What is stored is an enumeration (the class), a token that must match CODE_TOKEN or FILE_TOKEN
+// (the code and the file name, at most 64 characters of [A-Za-z0-9_.-] for a file) and an integer. A file name is
+// therefore not free text, but it is not an allowlist of names either: it is whatever the pinned candidate's own
+// tests/ and scripts/ directories contain.
+const ERROR_NAMES = Object.freeze(["AssertionError", "Error", "TypeError", "RangeError", "SyntaxError", "ReferenceError",
+  "TimeoutError", "AbortError", "other"]);
+const CODE_SOURCE = "[A-Za-z][A-Za-z0-9_]{1,40}";
+const CODE_TOKEN = new RegExp("^" + CODE_SOURCE + "$");
+const FILE_TOKEN = /^[A-Za-z0-9_.-]{1,64}\.(?:cjs|mjs|js|ts)$/;
+// "Error", "Error: message", "Http2Error [ERR_X]: message" and "AggregateError [ECONNREFUSED]" all name a class. The
+// class is looked up in ERROR_NAMES and falls back to "other", so its spelling only has to be a plausible identifier.
+const FAILURE_HEADER = new RegExp(String.raw`^Two-instance qualification failed: ([A-Za-z][A-Za-z0-9_$]{0,39})(?: \[(${CODE_SOURCE})\])?(?::|$)`);
+// The last frame of an error that carries extra properties is followed by " {" in Node's inspection output. A path
+// that contains a space or a parenthesis is not recognised (the frame is dropped); the hosted runner has none.
+const FRAME_LINE = /^\s+at /;
+const STACK_FRAME = /^\s+at (?:async )?(?:.+ \()?([^()\s]+):(\d{1,7}):\d{1,7}\)?(?: \{)?$/;
+// Only frames inside the candidate checkout's tests/ and scripts/ directories are kept (the hosted job runs the
+// pinned candidate from ./candidate). The directory must be a whole path segment, and a path that passes through
+// node_modules is refused even when it contains such a directory further down. Frames of dependencies and Node
+// internals are dropped.
+const REPO_FRAME = /(?:^|[\\/])candidate[\\/](?:tests|scripts)[\\/]/;
+const DEPENDENCY_PATH = /[\\/]node_modules[\\/]/;
+// tsx may append a loader query to a module URL ("file.ts?tsx-namespace=1"). It is not part of the file name.
+const LOADER_QUERY = /\?[A-Za-z0-9_.=&-]{1,64}$/;
+const MAX_SITE_FRAMES = 3;
+// Bounds on how far past the header the reader looks. Stack lines are counted on their own: a long assertion diff
+// printed between the header and the stack must not use up the allowance meant for the stack.
+const MAX_SITE_STACK_LINES = 60;
+const MAX_SITE_HEADER_LINES = 4_096;
+
+function createFailureSiteReader() {
+  let header = null;
+  let sinceHeader = 0;
+  let stackLines = 0;
+  let done = false;
+  const frames = [];
+  function build() {
+    done = true;
+    const site = { name: header.name, code: header.code };
+    for (let i = 0; i < MAX_SITE_FRAMES; i++) {
+      site["f" + (i + 1)] = frames[i]?.file ?? null;
+      site["l" + (i + 1)] = frames[i]?.line ?? null;
+    }
+    return site;
+  }
+  return {
+    // Returns the site once it is complete (three frames, the end of the error's own stack or a scan limit), else
+    // null. A line before the header is never kept. The stack of the error ends at the first line that is not a
+    // frame, so the frames of a "[cause]" or "[errors]" that follows are not mixed into the site.
+    read(line) {
+      if (done || typeof line !== "string" || line.length > 1_024) return null;
+      if (!header) {
+        const match = FAILURE_HEADER.exec(line);
+        if (match) {
+          header = { name: ERROR_NAMES.includes(match[1]) ? match[1] : "other", code: match[2] ?? null };
+        }
+        return null;
+      }
+      if (!FRAME_LINE.test(line)) {
+        if (stackLines > 0) return build();
+        return ++sinceHeader > MAX_SITE_HEADER_LINES ? build() : null;
+      }
+      if (++stackLines > MAX_SITE_STACK_LINES) return build();
+      const frame = STACK_FRAME.exec(line);
+      if (!frame || !REPO_FRAME.test(frame[1]) || DEPENDENCY_PATH.test(frame[1])) return null;
+      const file = frame[1].replace(LOADER_QUERY, "").split(/[\\/]/).pop();
+      const number = Number(frame[2]);
+      if (!FILE_TOKEN.test(file) || !Number.isSafeInteger(number) || number < 1) return null;
+      frames.push({ file, line: number });
+      return frames.length >= MAX_SITE_FRAMES ? build() : null;
+    },
+    // At the end of the process: whatever was collected, or null when no failure header was seen.
+    flush() {
+      return header && !done ? build() : null;
+    },
+  };
 }
 
 function pick(record, names) {
@@ -68,4 +155,4 @@ function sanitizeLine(line) {
   return null;
 }
 
-module.exports = { kindOf, sanitizeLine };
+module.exports = { kindOf, sanitizeLine, createFailureSiteReader, ERROR_NAMES, CODE_TOKEN, FILE_TOKEN };

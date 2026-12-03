@@ -7,7 +7,7 @@
 // schema and printed again from the validated values. A line that mentions an event prefix but does not validate
 // becomes a fixed rejection marker, which the outer reader counts as a rejected event. All other output is dropped.
 
-const { sanitizeLine } = require("./nested-stream-lines.cjs");
+const { sanitizeLine, ERROR_NAMES, CODE_TOKEN, FILE_TOKEN } = require("./nested-stream-lines.cjs");
 
 const MAX_LINE = 1_024;
 const MAX_REJECTIONS = 64;
@@ -28,6 +28,12 @@ const index = int(1_000, -1);
 const tally = int(100_000_000);
 const kind = oneOf("app", "worker", "fault");
 const generation = int(64, 1);
+// Where the Gate B script stopped: an error class from a fixed list, an optional code token, and up to three frames
+// reduced to a repository file name and a line number (see createFailureSiteReader).
+const errorName = oneOf(...ERROR_NAMES);
+const siteCode = nullable(value => typeof value === "string" && CODE_TOKEN.test(value));
+const siteFile = nullable(value => typeof value === "string" && FILE_TOKEN.test(value));
+const siteLine = nullable(int(10_000_000, 1));
 const steps = { api: counter, expect: counter, step: counter, hook: counter, fixture: counter, other: counter };
 
 const SCHEMAS = {
@@ -46,6 +52,8 @@ const SCHEMAS = {
     lines: { kind, n: generation, forwarded: tally, dropped: tally },
     eof: { kind, n: generation, stream: oneOf("out", "err"), forwarded: tally, dropped: tally },
     kill: { kind, n: generation, signal: oneOf("SIGKILL", "SIGTERM", "SIGINT", "other") },
+    failure_site: { name: errorName, code: siteCode, f1: siteFile, l1: siteLine, f2: siteFile, l2: siteLine,
+      f3: siteFile, l3: siteLine },
   },
 };
 
@@ -103,4 +111,10 @@ function createRelay({ gateB = false } = {}) {
   };
 }
 
-module.exports = { createRelay, MAX_LINE, MAX_REJECTIONS };
+// The adapter's own events (not relayed from the child's output) are built through the same schema.
+function failureSiteLine(site) {
+  const event = rebuildEvent("NESTED", JSON.stringify({ ev: "failure_site", ...site }));
+  return event ? "CINE026_NESTED " + JSON.stringify(event) : null;
+}
+
+module.exports = { createRelay, failureSiteLine, MAX_LINE, MAX_REJECTIONS };
