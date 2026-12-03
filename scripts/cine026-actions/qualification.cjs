@@ -403,7 +403,9 @@ const EXPECTED_NESTED = Object.freeze({ app: 3, worker: 5, fault: 2 });
 // first. Every value was validated against its allowlist when the progress ledger stored it.
 function failureSiteText(site) {
   const frames = [1, 2, 3].filter(index => site["f" + index] !== null).map(index => site["f" + index] + ":" + site["l" + index]);
-  return site.name + (site.code ? " [" + site.code + "]" : "") + (frames.length ? " at " + frames.join(" <- ") : "");
+  const wait = site.want === null ? "" : "; waiting for WS version " + site.want + ", received " + site.seenCount +
+    (site.seenMax === null ? "" : " (highest " + site.seenMax + ")");
+  return site.name + (site.code ? " [" + site.code + "]" : "") + (frames.length ? " at " + frames.join(" <- ") : "") + wait;
 }
 
 // Why the nested evidence of a Gate B result is not complete, as enumerations. An empty list means every expected
@@ -907,4 +909,4 @@ if (require.main === module) main().catch(error => {
   process.stderr.write((safe ? message : "QUALIFICATION_HARNESS_FAILED") + "\n");
   process.exitCode = 1;
 });
-module.exports = { EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };
+module.exports = { failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };

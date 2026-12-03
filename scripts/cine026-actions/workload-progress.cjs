@@ -171,7 +171,7 @@ function observeSample(progress, payload, afterMs) {
 
 // Exactly the fields of a failure site, each from its allowlist; anything else rejects the event as a whole.
 function readFailureSite(payload) {
-  const names = ["ev", "name", "code", "f1", "l1", "f2", "l2", "f3", "l3"];
+  const names = ["ev", "name", "code", "f1", "l1", "f2", "l2", "f3", "l3", "want", "seenMax", "seenCount"];
   if (Object.keys(payload).length !== names.length || !names.every(name => Object.hasOwn(payload, name))) return null;
   if (!ERROR_NAMES.includes(payload.name)) return null;
   if (!(payload.code === null || (typeof payload.code === "string" && CODE_TOKEN.test(payload.code)))) return null;
@@ -183,6 +183,11 @@ function readFailureSite(payload) {
     if (!absent && !(typeof file === "string" && FILE_TOKEN.test(file) && Number.isSafeInteger(line) && line >= 1 && line <= 10_000_000)) return null;
     site["f" + index] = file;
     site["l" + index] = line;
+  }
+  for (const [name, max] of [["want", 10_000_000], ["seenMax", 10_000_000], ["seenCount", 1_000_000]]) {
+    const value = payload[name];
+    if (!(value === null || (Number.isSafeInteger(value) && value >= 0 && value <= max))) return null;
+    site[name] = value;
   }
   return site;
 }

@@ -42,6 +42,10 @@ const CODE_TOKEN = new RegExp("^" + CODE_SOURCE + "$");
 const FILE_TOKEN = /^[A-Za-z0-9_.-]{1,64}\.(?:cjs|mjs|js|ts)$/;
 // "Error", "Error: message", "Http2Error [ERR_X]: message" and "AggregateError [ECONNREFUSED]" all name a class. The
 // class is looked up in ERROR_NAMES and falls back to "other", so its spelling only has to be a plausible identifier.
+// A wait for a broadcast hint that did not arrive prints "Timed out waiting for WS version N; saw [a,b,c]". Only the
+// integers of that sentence are kept: the version waited for, and the count and highest of the versions received. The
+// words, and any other text of the message, are never copied.
+const WS_WAIT = /Timed out waiting for WS version (\d{1,7}); saw \[([0-9,]{0,900})\]/;
 const FAILURE_HEADER = new RegExp(String.raw`^Two-instance qualification failed: ([A-Za-z][A-Za-z0-9_$]{0,39})(?: \[(${CODE_SOURCE})\])?(?::|$)`);
 // The last frame of an error that carries extra properties is followed by " {" in Node's inspection output. A path
 // that contains a space or a parenthesis is not recognised (the frame is dropped); the hosted runner has none.
@@ -63,6 +67,7 @@ const MAX_SITE_HEADER_LINES = 4_096;
 
 function createFailureSiteReader() {
   let header = null;
+  let wait = null;
   let sinceHeader = 0;
   let stackLines = 0;
   let done = false;
@@ -74,6 +79,9 @@ function createFailureSiteReader() {
       site["f" + (i + 1)] = frames[i]?.file ?? null;
       site["l" + (i + 1)] = frames[i]?.line ?? null;
     }
+    site.want = wait?.want ?? null;
+    site.seenMax = wait?.seenMax ?? null;
+    site.seenCount = wait?.seenCount ?? null;
     return site;
   }
   return {
@@ -86,6 +94,11 @@ function createFailureSiteReader() {
         const match = FAILURE_HEADER.exec(line);
         if (match) {
           header = { name: ERROR_NAMES.includes(match[1]) ? match[1] : "other", code: match[2] ?? null };
+          const waited = WS_WAIT.exec(line);
+          if (waited) {
+            const seen = waited[2].split(",").filter(Boolean).map(Number);
+            wait = { want: Number(waited[1]), seenCount: seen.length, seenMax: seen.length ? Math.max(...seen) : null };
+          }
         }
         return null;
       }
