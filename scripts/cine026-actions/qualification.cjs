@@ -156,9 +156,28 @@ const transportPhases = new Set([
 ]);
 const transportOutcomes = new Set(["marked", "retry_scheduled", "deferred", "permanent_rejection"]);
 const count = value => Number.isSafeInteger(value) && value >= 0;
+const connectionReuse = ["new", "reused", "unobserved"];
 
 // Sanitized publisher/outbox attempt diagnostics. Every emitted value is rebuilt from fixed enumerations,
 // bounded counters and ISO timestamps; nothing is copied from the child's output verbatim.
+// Optional connection-reuse diagnostics from candidates that emit them. They never affect a gate verdict, so a
+// malformed or absent value is dropped rather than turning a diagnostic add-on into missing transport evidence.
+function readConnections(value) {
+  const buckets = {};
+  for (const kind of connectionReuse) {
+    const bucket = numericFields(value?.[kind], ["count", "maxMs", "over500Ms", "maxSinceLastUseMs"]);
+    if (!bucket) return undefined;
+    buckets[kind] = bucket;
+  }
+  return buckets;
+}
+
+function readFailureConnection(value) {
+  if (!connectionReuse.includes(value?.reuse)) return undefined;
+  const optional = field => (count(value[field]) ? value[field] : null);
+  return { reuse: value.reuse, ageMs: optional("ageMs"), sinceLastUseMs: optional("sinceLastUseMs") };
+}
+
 function readTransport(value) {
   const http = numericFields(value?.http, ["count", "okCount", "nonOkCount", "maxMs", "over1000Ms", "over1400Ms"]);
   const outcomes = numericFields(value?.outcomes, [...transportOutcomes]);
@@ -179,9 +198,11 @@ function readTransport(value) {
       phase: failure.phase, ms: failure.ms, version: failure.version,
       startedAt: typeof failure.startedAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(failure.startedAt) ? failure.startedAt : null,
       httpResponseReceived: false, outbox,
+      ...(readFailureConnection(failure.connection) ? { connection: readFailureConnection(failure.connection) } : {}),
     });
   }
-  return { http, outcomes, failures, omittedFailures: value.omittedFailures };
+  const connections = readConnections(value.connections);
+  return { http, outcomes, failures, omittedFailures: value.omittedFailures, ...(connections ? { connections } : {}) };
 }
 
 function observeLine(state, line, context) {
