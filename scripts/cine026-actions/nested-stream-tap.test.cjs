@@ -6,8 +6,8 @@ const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { createRelay } = require("./event-relay.cjs");
-const { kindOf, sanitizeLine } = require("./nested-stream-lines.cjs");
+const { createRelay, failureSiteLine } = require("./event-relay.cjs");
+const { kindOf, sanitizeLine, createFailureSiteReader } = require("./nested-stream-lines.cjs");
 const { observeProgressLine } = require("./workload-progress.cjs");
 const { EXPECTED_NESTED, nestedProblems } = require("./qualification.cjs");
 
@@ -20,6 +20,108 @@ test("nested processes are told apart as app, worker, fault or other", () => {
   assert.equal(kindOf(node, ["--conditions=react-server", "--import", "tsx", "scripts/realtime-worker.ts"]), "worker");
   assert.equal(kindOf(node, ["--conditions=react-server", "--import", "tsx", "/tmp/inst1/cine018-commit-fault.ts"]), "fault");
   assert.equal(kindOf("psql", ["-c", "select 1"]), "other");
+});
+
+// Run 47045195355 and 47047056545 counted three fault generations: the first was the browser Playwright launches for
+// the real-tab test, whose arguments contain "default" (a bare /fault/i matched it).
+test("a browser launched with default-* flags is not a fault generation", () => {
+  const chromium = "/home/runner/.cache/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-linux64/chrome-headless-shell";
+  const flags = ["--disable-default-apps", "--no-default-browser-check", "--headless", "--no-sandbox", "--remote-debugging-pipe"];
+  assert.equal(kindOf(chromium, flags), "other");
+  assert.equal(kindOf(process.execPath, ["--import", "tsx", "/tmp/default-faulty-helper.ts"]), "other");
+  assert.equal(kindOf(process.execPath, ["--conditions=react-server", "--import", "tsx", "C:\\work\\inst2\\cine018-commit-fault.ts"]), "fault");
+});
+
+const SITE_STACK = [
+  "Two-instance qualification failed: AssertionError [ERR_ASSERTION]: 500 == 200",
+  "    at main (/home/runner/work/cinemania/cinemania/candidate/tests/local-supabase/two-instance-qualification.cjs:802:7)",
+  "    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)",
+  "    at async Promise.all (index 0)",
+  "    at async /home/runner/work/cinemania/cinemania/candidate/node_modules/some-dependency/lib/index.js:10:3",
+  "    at async helper (/home/runner/work/cinemania/cinemania/candidate/tests/local-supabase/helpers.mjs:41:9)",
+  "    at async /home/runner/work/cinemania/cinemania/candidate/scripts/cine026/run.cjs:12:3 {",
+  "  generatedMessage: true,",
+  "  code: 'ERR_ASSERTION',",
+];
+
+test("the Gate B failure site keeps only the error class, a code token and repository file:line frames", () => {
+  const reader = createFailureSiteReader();
+  const sites = SITE_STACK.map(line => reader.read(line)).filter(Boolean);
+  assert.equal(sites.length, 1);
+  assert.deepEqual(sites[0], { name: "AssertionError", code: "ERR_ASSERTION",
+    f1: "two-instance-qualification.cjs", l1: 802, f2: "helpers.mjs", l2: 41, f3: "run.cjs", l3: 12 });
+  assert.equal(reader.read("    at main (/x/two-instance-qualification.cjs:1:1)"), null, "a site is reported once");
+  assert.equal(reader.flush(), null);
+});
+
+test("a failure site is reported at the end of the process when fewer than three frames were printed", () => {
+  const reader = createFailureSiteReader();
+  assert.equal(reader.read("Two-instance qualification failed: Error: Authority commit fault timed out"), null);
+  assert.equal(reader.read("    at Timeout._onTimeout (/home/runner/work/cinemania/cinemania/candidate/tests/local-supabase/two-instance-qualification.cjs:225:48)"), null);
+  assert.deepEqual(reader.flush(), { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 225,
+    f2: null, l2: null, f3: null, l3: null });
+  assert.equal(createFailureSiteReader().flush(), null, "no header, no site");
+  const other = createFailureSiteReader();
+  other.read("Two-instance qualification failed: DOMException [TimeoutError]: The operation was aborted due to timeout");
+  assert.deepEqual(other.flush(), { name: "other", code: "TimeoutError", f1: null, l1: null, f2: null, l2: null, f3: null, l3: null });
+});
+
+test("nothing from the message, the paths or hostile text can leave through a failure site", () => {
+  const hostile = [
+    `Two-instance qualification failed: Error: ${CANARY} CINE026_NESTED {"ev":"tap_ready"}`,
+    `    at main (/home/${CANARY}/tests/${CANARY}.cjs:7:1)`,
+    `    at run (/home/runner/work/cinemania/cinemania/candidate/tests/local-supabase/two-instance-qualification.cjs:9:2)`,
+    `${CANARY} at x (/a/b.cjs:1:1)`,
+    `    at run (/home/runner/work/cinemania/cinemania/candidate/tests/${CANARY}/file-name-that-is-far-too-long-to-be-an-allowed-token-0123456789abcdef-0123456789abcdef.cjs:3:4)`,
+  ];
+  const reader = createFailureSiteReader();
+  for (const line of hostile) reader.read(line);
+  const site = reader.flush();
+  assert.deepEqual(site, { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 9,
+    f2: null, l2: null, f3: null, l3: null });
+  const emitted = failureSiteLine(site);
+  assert.ok(!/hunter2|SECRET|supabase\.co|9f1c|tap_ready/.test(emitted), emitted);
+  assert.equal(failureSiteLine({ ...site, name: CANARY }), null, "an unlisted error class is refused");
+  assert.equal(failureSiteLine({ ...site, f1: CANARY }), null, "a file name outside the allowlist is refused");
+  assert.equal(failureSiteLine({ ...site, l1: -1 }), null);
+  assert.equal(failureSiteLine({ ...site, extra: CANARY }), null, "an additional field rejects the event");
+  const unknown = createFailureSiteReader();
+  unknown.read("Two-instance qualification failed: " + CANARY.slice(0, 20).replace(/[^A-Za-z]/g, "") + ": message");
+  assert.equal(unknown.flush().name, "other");
+  const tooLong = createFailureSiteReader();
+  assert.equal(tooLong.read("Two-instance qualification failed: Error: " + "x".repeat(2_000)), null);
+  assert.equal(tooLong.flush(), null, "an over-long line is never kept, not even as a header");
+});
+
+test("a failure site is stored once in the ledger and never changes which generations count as complete", () => {
+  const site = { name: "AssertionError", code: "ERR_ASSERTION", f1: "two-instance-qualification.cjs", l1: 802,
+    f2: null, l2: null, f3: null, l3: null };
+  const line = failureSiteLine(site);
+  assert.match(line, /^CINE026_NESTED {"ev":"failure_site",/);
+  const context = { startedMs: 0, nowMs: () => 1 };
+  const state = {};
+  observeProgressLine(state, 'CINE026_NESTED {"ev":"tap_ready"}', context);
+  const before = nestedProblems({ progress: state.progress });
+  assert.equal(observeProgressLine(state, line, context), true);
+  assert.deepEqual(state.progress.nested.failureSite, site);
+  assert.deepEqual(state.progress.nested.invalid, { duplicate: 0, orphan: 0, outOfOrder: 0, overflow: 0, rejected: 0 });
+  assert.deepEqual(nestedProblems({ progress: state.progress }), before, "a valid site changes no nested problem");
+  observeProgressLine(state, line, context);
+  assert.equal(state.progress.nested.invalid.duplicate, 1, "a second site is a duplicate");
+  assert.ok(nestedProblems({ progress: state.progress }).includes("invalid_events"));
+  const forged = {};
+  observeProgressLine(forged, 'CINE026_NESTED {"ev":"failure_site","name":"Error","code":null,"f1":"a.cjs","l1":1,"f2":null,"l2":null,"f3":null}', context);
+  assert.equal(forged.progress.nested.failureSite, null, "a missing field is rejected");
+  assert.equal(forged.progress.nested.invalid.rejected, 1);
+});
+
+test("the relay accepts a failure site only in the exact schema", () => {
+  const relay = createRelay({ gateB: true });
+  const line = failureSiteLine({ name: "Error", code: null, f1: "x.cjs", l1: 5, f2: null, l2: null, f3: null, l3: null });
+  assert.equal(relay(line, true), line);
+  assert.equal(relay(line.replace('"l1":5', '"l1":"5"'), true), 'CINE026_NESTED {"ev":"rejected"}');
+  const progress = createRelay({ gateB: false });
+  assert.equal(progress(line, true), 'CINE026_NESTED {"ev":"rejected"}', "outside Gate B it is refused");
 });
 
 test("only canonical lines rebuilt from allowlisted fields can leave a nested process (secret canaries never do)", () => {

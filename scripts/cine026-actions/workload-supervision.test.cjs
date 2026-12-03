@@ -251,6 +251,54 @@ test("the bridge checkpoints while a child runs and emits teardown before indepe
     ["execution_start", "workload", "teardown", "shutdown_observed", "quiet_window", "cleanup_audit", "terminal"]);
 });
 
+async function runWorkloadLines(args, lines) {
+  const emitted = [];
+  let onLine;
+  let close;
+  const result = await runSupervisor({
+    args, createClient: () => ({}), emit: line => emitted.push(line), wait: async () => {}, now: () => 1,
+    diagnostics: { observe: () => {}, summary: () => transport },
+    async main(options) {
+      const workload = options.startChild(["cli.js", "test"], {}, () => {});
+      for (const line of lines) onLine(line);
+      close(1);
+      await workload.done;
+      options.report("CINE026_HOSTED_METRICS", metrics);
+      return { exitCode: 1 };
+    },
+    start(_args, _env, read) {
+      onLine = read;
+      return { done: new Promise(resolve => { close = resolve; }), stop: async () => {} };
+    },
+  });
+  assert.equal(result, 1);
+  return emitted.filter(line => line.startsWith("CINE026_NESTED "));
+}
+
+const HOSTED = "/home/runner/work/cinemania/cinemania/candidate";
+const FAILED_RUN = [
+  "--- INSTANCE 1 LOGS ---",
+  "Two-instance qualification failed: AssertionError [ERR_ASSERTION]: password=hunter2 200 !== 500",
+  `    at main (${HOSTED}/tests/local-supabase/two-instance-qualification.cjs:802:7)`,
+  `    at async Promise.all (${HOSTED}/node_modules/dependency/index.js:1:1)`,
+  `    at async ${HOSTED}/tests/local-supabase/two-instance-qualification.cjs:885:5 {`,
+  "  code: 'ERR_ASSERTION'",
+];
+
+test("a failed Gate B script reports where it stopped, as enumerations and line numbers only", async () => {
+  const nested = await runWorkloadLines(["--worker-qualification"], FAILED_RUN);
+  assert.deepEqual(nested, ['CINE026_NESTED {"ev":"failure_site","name":"AssertionError","code":"ERR_ASSERTION",' +
+    '"f1":"two-instance-qualification.cjs","l1":802,"f2":"two-instance-qualification.cjs","l2":885,"f3":null,"l3":null}']);
+  assert.ok(!nested.join("\n").includes("hunter2"));
+});
+
+test("the failure site is reported once, and not for a Playwright workload", async () => {
+  const twice = await runWorkloadLines(["--worker-qualification"], [...FAILED_RUN, ...FAILED_RUN]);
+  assert.equal(twice.length, 1);
+  assert.deepEqual(await runWorkloadLines([], FAILED_RUN), []);
+  assert.deepEqual(await runWorkloadLines(["--worker-qualification"], ["--- INSTANCE 1 LOGS ---", "no failure header here"]), []);
+});
+
 test("the bridge cooperatively stops the active child and preserves the supervisor cleanup path", async () => {
   const cancellation = new AbortController();
   const emitted = [];
