@@ -75,8 +75,9 @@ test("nothing from the message, the paths or hostile text can leave through a fa
     `    at run (/home/runner/work/cinemania/cinemania/candidate/tests/${CANARY}/file-name-that-is-far-too-long-to-be-an-allowed-token-0123456789abcdef-0123456789abcdef.cjs:3:4)`,
   ];
   const reader = createFailureSiteReader();
-  for (const line of hostile) reader.read(line);
-  const site = reader.flush();
+  let site = null;
+  for (const line of hostile) site = reader.read(line) ?? site;
+  site ??= reader.flush();
   assert.deepEqual(site, { name: "Error", code: null, f1: "two-instance-qualification.cjs", l1: 9,
     f2: null, l2: null, f3: null, l3: null });
   const emitted = failureSiteLine(site);
@@ -91,6 +92,72 @@ test("nothing from the message, the paths or hostile text can leave through a fa
   const tooLong = createFailureSiteReader();
   assert.equal(tooLong.read("Two-instance qualification failed: Error: " + "x".repeat(2_000)), null);
   assert.equal(tooLong.flush(), null, "an over-long line is never kept, not even as a header");
+});
+
+function readSite(lines) {
+  const reader = createFailureSiteReader();
+  let site = null;
+  for (const line of lines) site = reader.read(line) ?? site;
+  return site ?? reader.flush();
+}
+
+const CANDIDATE = "/home/runner/work/cinemania/cinemania/candidate";
+const NO_FRAMES = { f1: null, l1: null, f2: null, l2: null, f3: null, l3: null };
+
+test("the failure header is recognised with an empty message, a digit in the class name and a bare code", () => {
+  const frame = `    at run (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:9:2)`;
+  const first = { f1: "two-instance-qualification.cjs", l1: 9, f2: null, l2: null, f3: null, l3: null };
+  assert.deepEqual(readSite(["Two-instance qualification failed: Error", frame]), { name: "Error", code: null, ...first });
+  assert.deepEqual(readSite(["Two-instance qualification failed: Http2Error [ERR_HTTP2_X]: boom", frame]),
+    { name: "other", code: "ERR_HTTP2_X", ...first });
+  assert.deepEqual(readSite(["Two-instance qualification failed: AggregateError [ECONNREFUSED]", "    at internalConnectMultiple (node:net:1139:18)"]),
+    { name: "other", code: "ECONNREFUSED", ...NO_FRAMES }, "only node: frames: a site with no frame, not no site");
+  assert.equal(readSite(["Two-instance qualification failed:Error", frame]), null, "the separator after the prefix is required");
+  assert.equal(readSite(["Two-instance qualification failed: 9Error: x", frame]), null, "a class name starts with a letter");
+  assert.equal(readSite(["Two-instance qualification failed: Error [X]: x", frame])?.code ?? null, null, "a one character code is not a code");
+});
+
+test("a long message or assertion diff before the stack does not use up the allowance for the stack", () => {
+  const lines = ["Two-instance qualification failed: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"];
+  for (let i = 0; i < 420; i++) lines.push(`+   { id: ${i}, name: 'row ${i}' },`);
+  lines.push(`    at main (${CANDIDATE}/tests/local-supabase/two-instance-qualification.cjs:406:7)`);
+  assert.deepEqual(readSite(lines), { name: "AssertionError", code: "ERR_ASSERTION", f1: "two-instance-qualification.cjs", l1: 406,
+    f2: null, l2: null, f3: null, l3: null });
+  const flood = ["Two-instance qualification failed: Error: x"];
+  for (let i = 0; i < 5_000; i++) flood.push("noise");
+  flood.push(`    at main (${CANDIDATE}/tests/a.cjs:1:1)`);
+  assert.deepEqual(readSite(flood), { name: "Error", code: null, ...NO_FRAMES }, "the header scan is still bounded");
+  const deep = ["Two-instance qualification failed: Error: x"];
+  for (let i = 0; i < 100; i++) deep.push("    at node (node:internal/x:1:1)");
+  deep.push(`    at main (${CANDIDATE}/tests/a.cjs:1:1)`);
+  assert.deepEqual(readSite(deep), { name: "Error", code: null, ...NO_FRAMES }, "the stack scan is still bounded");
+});
+
+test("only frames of the candidate's own tests and scripts are kept, never a nested dependency or a cause", () => {
+  assert.deepEqual(readSite([
+    "Two-instance qualification failed: Error: x",
+    "    at a (/tmp/pkg/candidate/node_modules/y/candidate/scripts/ok.js:5:5)",
+    "    at b (/tmp/not-candidate/scripts/ok.js:5:5)",
+    "    at c (/tmp/xcandidate/tests/ok.js:5:5)",
+    `    at d (file://${CANDIDATE}/tests/local-supabase/helpers.mjs?tsx-namespace=1:41:9)`,
+  ]), { name: "Error", code: null, f1: "helpers.mjs", l1: 41, f2: null, l2: null, f3: null, l3: null });
+  assert.deepEqual(readSite([
+    "Two-instance qualification failed: Error: outer",
+    `    at a (${CANDIDATE}/tests/outer.cjs:1:1)`,
+    "    at process.processTicksAndRejections (node:internal/process/task_queues:105:5) {",
+    "  [cause]: Error: inner",
+    `      at b (${CANDIDATE}/tests/inner.cjs:2:2)`,
+  ]), { name: "Error", code: null, f1: "outer.cjs", l1: 1, f2: null, l2: null, f3: null, l3: null }, "the stack ends at the first non-frame line");
+});
+
+test("a path with a space or a parenthesis loses its frame instead of leaking or breaking the reader", () => {
+  const site = readSite([
+    "Two-instance qualification failed: Error: x",
+    "    at a (/home/me/dir with space/candidate/tests/a.cjs:1:1)",
+    "    at b (/home/me/dir (1)/candidate/tests/b.cjs:2:2)",
+    `    at c (${CANDIDATE}/tests/c.cjs:3:3)`,
+  ]);
+  assert.deepEqual(site, { name: "Error", code: null, f1: "c.cjs", l1: 3, f2: null, l2: null, f3: null, l3: null });
 });
 
 test("a failure site is stored once in the ledger and never changes which generations count as complete", () => {
