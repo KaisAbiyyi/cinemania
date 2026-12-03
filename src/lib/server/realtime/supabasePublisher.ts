@@ -1,6 +1,6 @@
 import "server-only";
 import { PermanentPublicationError, PublicationAuthorizationError, PublicationDeferredError, type RoomHint } from "./dispatch";
-import { classifyTransportFailure, emitRealtimeDiagnostic, realtimeDiagnosticsEnabled, roomToken, trackRequestPhase } from "./diagnostics";
+import { classifyTransportFailure, connectionFields, emitRealtimeDiagnostic, realtimeDiagnosticsEnabled, roomToken, trackRequestPhase } from "./diagnostics";
 
 const AUTHORIZATION_COOLDOWN_MS = 60_000;
 // After a timeout, reset or 5xx, stop probing for a few seconds. Each in-flight send holds a pooled
@@ -64,7 +64,8 @@ export function createSupabasePublisher(projectUrl: string, secret: string, send
         // Diagnostic only: no HTTP response was received, so provider-side processing is unknown.
         emitRealtimeDiagnostic("ATTEMPT", {
           kind: "transport", r: roomToken(hint.roomId), v: hint.version, ms: Math.round(performance.now() - started),
-          startedAt: new Date(startedAt).toISOString(), phase: tracker.phase(), ...classifyTransportFailure(error),
+          startedAt: new Date(startedAt).toISOString(), phase: tracker.phase(), ...connectionFields(tracker.connection()),
+          ...classifyTransportFailure(error),
         });
       }
       reportOutage();
@@ -75,7 +76,7 @@ export function createSupabasePublisher(projectUrl: string, secret: string, send
     if (diagnostics) {
       emitRealtimeDiagnostic("ATTEMPT", {
         kind: "http", r: roomToken(hint.roomId), v: hint.version, ms: Math.round(performance.now() - started),
-        startedAt: new Date(startedAt).toISOString(), status: response.status,
+        startedAt: new Date(startedAt).toISOString(), status: response.status, ...connectionFields(tracker.connection()),
       });
     }
     void response.body?.cancel().catch(() => {});

@@ -67,35 +67,77 @@ export function classifyTransportFailure(error: unknown): { category: TransportC
 
 // Request progress is keyed by path+query only inside this map; keys are never logged.
 const progress = new Map<string, 1 | 2 | 3>();
+/** Whether the attempt ran on a connection that an earlier request had already used. */
+export const CONNECTION_REUSE = ["new", "reused", "unobserved"] as const;
+export type ConnectionReuse = (typeof CONNECTION_REUSE)[number];
+export interface ConnectionObservation { reuse: ConnectionReuse; ageMs?: number; sinceLastUseMs?: number }
+// Per-socket bookkeeping. The WeakMap holds no strong reference, and sockets are never logged or identified.
+const sockets = new WeakMap<object, { connectedAt: number | null; lastUseAt: number | null; uses: number }>();
+const connections = new Map<string, ConnectionObservation>();
 let installed = false;
 function pathOf(message: unknown): string | undefined {
   const request = typeof message === "object" && message !== null ? (message as { request?: { path?: unknown } }).request : undefined;
   return typeof request?.path === "string" ? request.path : undefined;
+}
+function socketOf(message: unknown): object | undefined {
+  const socket = typeof message === "object" && message !== null ? (message as { socket?: unknown }).socket : undefined;
+  return typeof socket === "object" && socket !== null ? socket : undefined;
 }
 function raise(key: string | undefined, level: 1 | 2 | 3) {
   if (key === undefined) return;
   const current = progress.get(key);
   if (current !== undefined && current < level) progress.set(key, level);
 }
+function observeConnection(key: string | undefined, socket: object | undefined) {
+  if (key === undefined || socket === undefined || !progress.has(key)) return;
+  const now = Date.now();
+  const entry = sockets.get(socket) ?? { connectedAt: null, lastUseAt: null, uses: 0 };
+  sockets.set(socket, entry);
+  const observation: ConnectionObservation = {
+    reuse: entry.uses > 0 ? "reused" : entry.connectedAt !== null ? "new" : "unobserved",
+  };
+  if (entry.connectedAt !== null) observation.ageMs = Math.max(0, now - entry.connectedAt);
+  if (entry.lastUseAt !== null) observation.sinceLastUseMs = Math.max(0, now - entry.lastUseAt);
+  connections.set(key, observation);
+  entry.uses++;
+  entry.lastUseAt = now;
+}
 function install() {
   if (installed) return;
   installed = true;
   subscribe("undici:request:create", message => { const key = pathOf(message); if (key !== undefined) progress.set(key, 1); });
-  subscribe("undici:client:sendHeaders", message => raise(pathOf(message), 2));
+  subscribe("undici:client:connected", message => {
+    const socket = socketOf(message);
+    if (socket !== undefined) sockets.set(socket, { connectedAt: Date.now(), lastUseAt: null, uses: 0 });
+  });
+  subscribe("undici:client:sendHeaders", message => { const key = pathOf(message); raise(key, 2); observeConnection(key, socketOf(message)); });
   subscribe("undici:request:bodySent", message => raise(pathOf(message), 3));
 }
 
-/** Observes one attempt. Returns a reader for the furthest observed phase; call `done` in `finally`. */
-export function trackRequestPhase(path: string): { phase(): TransportPhase; done(): void } {
-  if (!realtimeDiagnosticsEnabled()) return { phase: () => "unobserved", done() {} };
+/** Observes one attempt. Returns readers for the furthest observed phase and the connection used; call `done` in `finally`. */
+export function trackRequestPhase(path: string): { phase(): TransportPhase; connection(): ConnectionObservation; done(): void } {
+  if (!realtimeDiagnosticsEnabled()) return { phase: () => "unobserved", connection: () => ({ reuse: "unobserved" }), done() {} };
   install();
   progress.delete(path);
+  connections.delete(path);
+  // The reading stays available after done(), because the response record is emitted after the request settles.
+  let settled: ConnectionObservation | undefined;
   return {
     phase() {
       const level = progress.get(path);
       return level === 1 ? "connecting_or_queued" : level === 2 ? "request_head_written" :
         level === 3 ? "request_written_awaiting_response" : "unobserved";
     },
-    done() { progress.delete(path); },
+    connection() { return connections.get(path) ?? settled ?? { reuse: "unobserved" }; },
+    done() { settled = connections.get(path) ?? settled; progress.delete(path); connections.delete(path); },
+  };
+}
+
+/** Fixed-shape fields for an ATTEMPT record: an enumeration and small non-negative integers only. */
+export function connectionFields(observation: ConnectionObservation): Record<string, string | number> {
+  return {
+    conn: observation.reuse,
+    ...(observation.ageMs === undefined ? {} : { connAgeMs: Math.round(observation.ageMs) }),
+    ...(observation.sinceLastUseMs === undefined ? {} : { sinceLastUseMs: Math.round(observation.sinceLastUseMs) }),
   };
 }

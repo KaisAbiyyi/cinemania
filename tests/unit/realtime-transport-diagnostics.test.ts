@@ -82,6 +82,18 @@ it("records successful and non-2xx responses so near-deadline latency is visible
   expect(lines(warn, "ATTEMPT")).toMatchObject([{ kind: "http", status: 202, v: 2 }, { kind: "http", status: 503, v: 3 }]);
 });
 
+it("adds only a reuse enumeration and small integers to attempt records", async () => {
+  vi.stubEnv("CINEMATCH_REALTIME_DIAGNOSTICS", "1");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const publish = createSupabasePublisher(ORIGIN, SECRET, async () => new Response(null, { status: 202 }));
+  await publish({ roomId: ROOM, version: 4 });
+  const [record] = lines(warn, "ATTEMPT");
+  // A stubbed fetch opens no socket, so reuse is honestly reported as unobserved.
+  expect(record).toMatchObject({ kind: "http", conn: "unobserved" });
+  expect(record).not.toHaveProperty("connAgeMs");
+  expect(JSON.stringify(record)).not.toMatch(/socket|address|port|127\.0\.0\.1/i);
+});
+
 it("keeps the publisher request deadline at 1500 ms", async () => {
   const timer = vi.spyOn(AbortSignal, "timeout");
   const publish = createSupabasePublisher(ORIGIN, SECRET, async () => new Response(null, { status: 202 }));
@@ -127,6 +139,7 @@ it("aggregates only allowlisted fields and joins a failed attempt to its outbox 
   aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({
     kind: "transport", r: token, v: 8, ms: 1502, startedAt: "2026-11-24T00:00:01.000Z", phase: "request_written_awaiting_response",
     category: "client_deadline", message: "secret", url: "https://exampleproject.supabase.co/x",
+    conn: "reused", connAgeMs: 41_000, sinceLastUseMs: 9_000,
   })}`);
   clock = 1_100;
   aggregate.observe(`[CINEMATCH_REALTIME_OUTBOX] ${JSON.stringify({ r: token, v: 8, attempt: 1, outcome: "retry_scheduled" })}`);
@@ -142,6 +155,7 @@ it("aggregates only allowlisted fields and joins a failed attempt to its outbox 
   expect(summary.failures).toEqual([{
     category: "client_deadline", code: null, phase: "request_written_awaiting_response", ms: 1502, version: 8,
     startedAt: "2026-11-24T00:00:01.000Z", httpResponseReceived: false,
+    connection: { reuse: "reused", ageMs: 41_000, sinceLastUseMs: 9_000 },
     outbox: [
       { outcome: "retry_scheduled", attempt: 1, count: 1, observedAfterFailureMs: 100 },
       { outcome: "deferred", attempt: 2, count: 6, observedAfterFailureMs: 1000 },
@@ -149,6 +163,23 @@ it("aggregates only allowlisted fields and joins a failed attempt to its outbox 
     ],
   }]);
   expect(JSON.stringify(summary)).not.toMatch(/secret|supabase\.co|0a1b2c3d/);
+});
+
+it("buckets latency by connection reuse and treats unknown values as unobserved", () => {
+  const aggregate = createTransportDiagnostics();
+  const http = (extra: Record<string, unknown>, ms: number) =>
+    aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({ kind: "http", r: "0a1b2c3d", v: 1, ms, status: 202, ...extra })}`);
+  http({ conn: "new", connAgeMs: 0 }, 300);
+  http({ conn: "reused", connAgeMs: 5_000, sinceLastUseMs: 3_000 }, 120);
+  http({ conn: "reused", connAgeMs: 30_000, sinceLastUseMs: 12_000 }, 640);
+  http({ conn: "someone-elses-value", connAgeMs: -1, sinceLastUseMs: 1.5 }, 80);
+  http({}, 90);
+  expect(aggregate.summary().connections).toEqual({
+    new: { count: 1, maxMs: 300, over500Ms: 0, maxSinceLastUseMs: 0 },
+    reused: { count: 2, maxMs: 640, over500Ms: 1, maxSinceLastUseMs: 12_000 },
+    unobserved: { count: 2, maxMs: 90, over500Ms: 0, maxSinceLastUseMs: 0 },
+  });
+  expect(aggregate.summary().http).toMatchObject({ count: 5, okCount: 5, maxMs: 640 });
 });
 
 let server: Server | undefined;
@@ -180,4 +211,28 @@ it("distinguishes a refused connection from an unanswered request", async () => 
   expect(classifyTransportFailure(error)).toMatchObject({ category: "connect_unreachable", code: "ECONNREFUSED" });
   expect(tracker.phase()).toBe("connecting_or_queued");
   tracker.done();
+});
+
+it("observes a new, then a reused, real connection without identifying it", async () => {
+  vi.stubEnv("CINEMATCH_REALTIME_DIAGNOSTICS", "1");
+  server = createServer((_request, response) => { response.writeHead(202, { connection: "keep-alive" }); response.end(); });
+  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  const url = new URL(`http://127.0.0.1:${port}/realtime/v1/api/broadcast/room%3Areuse/events/room_changed?private=true`);
+  const call = async () => {
+    const tracker = trackRequestPhase(url.pathname + url.search);
+    try {
+      const response = await fetch(url, { method: "POST", body: "{}", signal: AbortSignal.timeout(2000) });
+      await response.arrayBuffer();
+    } finally { tracker.done(); }
+    return tracker.connection();
+  };
+  const first = await call();
+  await new Promise(resolve => setTimeout(resolve, 60));
+  const second = await call();
+  expect(first).toMatchObject({ reuse: "new" });
+  expect(second.reuse).toBe("reused");
+  expect(second.ageMs).toBeGreaterThanOrEqual(60);
+  expect(second.sinceLastUseMs).toBeGreaterThanOrEqual(55);
+  expect(Object.keys(second).sort()).toEqual(["ageMs", "reuse", "sinceLastUseMs"]);
 });
