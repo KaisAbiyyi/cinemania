@@ -285,3 +285,19 @@ Alat ukur yang ditambahkan, tanpa sesi atau statement baru: (1) `continuousPendi
 Reproduksi offline (tanpa staging): `workload-progress.test.cjs` memodelkan timeline tiga kasus WebKit dengan laju sekitar 21 detik per putaran exhaustion. Anggaran lama 420 detik menghentikan run saat kasus exhaustion masih `CASE_ACTIVE_PROGRESSING` pada kurang dari 44 vote, sedangkan anggaran turunan membiarkan timeline yang sama selesai. Model ini memvalidasi interaksi supervisor dan anggaran, bukan laju staging.
 
 Residual terbuka: penyebab WebKit melampaui 420 detik pada run itu (kasus lambat versus teardown) belum terbukti; progres per kasus pada dispatch berikutnya akan menunjukkannya. Sebab-akibat hint ke GET dan cold-path recovery tetap terbuka. Perubahan ini tidak mengubah kandidat, pin, deadline 1500 ms, retry, DB pool, atau gate nol kegagalan transport.
+
+### Aturan transport `recovered-transport-v1` (menggantikan nol attempt gagal; #101)
+
+Keputusan owner di chat 2026-12-04, dilacak di [#101](https://github.com/KaisAbiyyi/cinemania/issues/101). Sebelumnya `stableWorkload` mewajibkan `transport.failures` kosong dan `providerTransport === 0`, yaitu tidak ada satu pun attempt publisher yang timeout. Aturan itu menguji ekor latensi provider, bukan apakah pengiriman pulih: satu timeout 1501 ms muncul pada Gate C chromium 3 dari 3 run di 45abb39, pada C firefox di c846995, dan dua kali untuk versi 16 pada Gate B di a223b31, dan menurut kode satu timeout menunda hint paling cepat sekitar 6,5 detik (cooldown 5 detik di publisher ditambah backoff outbox 1 detik); pada Gate B itu melewati tunggu 5 detik untuk versi 16.
+
+Aturan baru, dievaluasi per workload oleh `recoveredTransport` di `qualification.cjs`:
+
+- Setiap attempt transport yang gagal harus diikuti outcome `marked` untuk room dan versi yang sama paling lama **10 detik** (`maxRecoveryMs` 10000) setelah kegagalan diamati. Tanpa `marked` setelah kegagalan, workload gagal.
+- Paling banyak **3** attempt gagal per workload (`maxFailures`). Nilai 10 detik dan 3 adalah angka usulan yang disetujui owner di chat; agen tidak menetapkannya sendiri.
+- `providerTransport` yang dihitung supervisor harus sama dengan jumlah failure yang diamati agregator. `omittedFailures` harus 0.
+- Tetap nol toleransi: respons HTTP bukan 2xx (`nonOkCount`, `providerStatus`), `capacity`, reset koneksi DB, cleanup, bukti progres dan bukti proses turunan.
+- Evidence workload memuat `recoveredTransport` ({ count, maxRecoveryMs, rule }) dan ringkasan menyebut "recovered provider timeouts N". Teks verdict tidak diubah supaya agregasi tetap membaca verdict yang sama; timeout yang pulih tidak disembunyikan.
+- Tidak berlaku mundur: hasil di 45abb39, c846995 dan a223b31 tidak dinilai ulang sebagai lulus, dan setiap run pada SHA kandidat baru dikualifikasi sendiri.
+- Garis relay proses turunan kini juga meneruskan `conn`, `connAgeMs`, `sinceLastUseMs` dan `try` (enumerasi dan bilangan bulat saja). Sebelumnya field koneksi dibuang di Gate B sehingga sebagian besar attempt tercatat `unobserved`.
+
+Aturan ini hanya bermakna bersama perubahan publisher di #101 (satu retry langsung untuk kegagalan transport, cooldown 5 detik baru setelah attempt kedua gagal). Tanpa itu, hint yang gagal baru dikirim ulang setelah cooldown 5 detik ditambah backoff outbox. Pada artefak C firefox 47142221659 entri failure tidak pernah memuat `marked` (dugaan, belum diverifikasi: room sudah dibersihkan sebelum retry), sehingga pemulihan tidak teramati dan aturan ini akan gagal. Perubahan ini tidak mengubah deadline 1500 ms per attempt, jadwal retry outbox, ukuran pool, atau cold-path (GH-81), yang tetap NOT QUALIFIED.

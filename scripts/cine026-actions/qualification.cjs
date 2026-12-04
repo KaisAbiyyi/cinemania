@@ -193,6 +193,10 @@ function readFailureConnection(value) {
   return { reuse: value.reuse, ageMs: optional("ageMs"), sinceLastUseMs: optional("sinceLastUseMs") };
 }
 
+function readFailureTry(value) {
+  return value === 1 || value === 2 ? value : undefined;
+}
+
 function readTransport(value) {
   const http = numericFields(value?.http, ["count", "okCount", "nonOkCount", "maxMs", "over1000Ms", "over1400Ms"]);
   const outcomes = numericFields(value?.outcomes, [...transportOutcomes]);
@@ -214,10 +218,12 @@ function readTransport(value) {
       startedAt: typeof failure.startedAt === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(failure.startedAt) ? failure.startedAt : null,
       httpResponseReceived: false, outbox,
       ...(readFailureConnection(failure.connection) ? { connection: readFailureConnection(failure.connection) } : {}),
+      ...(readFailureTry(failure.try) ? { try: failure.try } : {}),
     });
   }
   const connections = readConnections(value.connections);
-  return { http, outcomes, failures, omittedFailures: value.omittedFailures, ...(connections ? { connections } : {}) };
+  return { http, outcomes, failures, omittedFailures: value.omittedFailures, ...(connections ? { connections } : {}),
+    ...(count(value.secondTryOk) ? { secondTryOk: value.secondTryOk } : {}) };
 }
 
 function observeLine(state, line, context) {
@@ -544,12 +550,36 @@ function workloadPasses(gate, result, report, expectedCases) {
   return report?.valid === true && (!sourceBound || progressEvidence(result, expectedCases));
 }
 
+// Transport rule "recovered-transport-v1" (owner-approved in chat 2026-12-04, #101). A publisher request that timed out
+// or was reset is acceptable only when the same room and version was then marked dispatched within maxRecoveryMs of
+// the failure, and at most maxFailures such attempts occur in one workload. This replaces "no failed attempt at all",
+// which tested the provider's latency tail rather than whether delivery recovered. HTTP statuses outside 2xx, omitted
+// failures, DB connection counters and every cleanup check stay at zero tolerance. It is not applied to evidence that
+// was collected before it existed.
+const RECOVERY = Object.freeze({ rule: "recovered-transport-v1", maxFailures: 3, maxRecoveryMs: 10_000 });
+
+// The recovered failures of one workload ({ count, maxRecoveryMs, rule }), or null when the transport evidence does not
+// satisfy the rule: a failure without a later "marked" outcome inside the bound, too many failures, an omitted failure,
+// or a supervisor count that does not match the failures the aggregator observed.
+function recoveredTransport(result) {
+  const failures = result.transport?.failures;
+  if (!Array.isArray(failures) || result.transport.omittedFailures !== 0 || failures.length > RECOVERY.maxFailures ||
+    result.metrics?.counts?.providerTransport !== failures.length) return null;
+  let maxRecoveryMs = 0;
+  for (const failure of failures) {
+    const marked = failure.outbox.find(step => step.outcome === "marked");
+    if (!marked || marked.observedAfterFailureMs > RECOVERY.maxRecoveryMs) return null;
+    maxRecoveryMs = Math.max(maxRecoveryMs, marked.observedAfterFailureMs);
+  }
+  return { count: failures.length, maxRecoveryMs, rule: RECOVERY.rule };
+}
+
 function stableWorkload(result) {
   return result.exitCode === 0 && !result.executionTimedOut && !result.firstFailure && !result.metrics?.firstFailure &&
     verifiedCleanup(result) && hasTransportEvidence(result) && result.transport.http.nonOkCount === 0 &&
-    result.transport.failures.length === 0 && result.transport.omittedFailures === 0 &&
+    recoveredTransport(result) !== null &&
     result.metrics.counts != null && result.metrics.peaks != null &&
-    ["capacity", "escapedReset", "checkedOutReset", "idleReset", "providerTransport", "providerStatus"]
+    ["capacity", "escapedReset", "checkedOutReset", "idleReset", "providerStatus"]
       .every(key => result.metrics.counts[key] === 0);
 }
 
@@ -578,6 +608,8 @@ function summarize(evidence) {
         "; dispatched in db >= " + w.progress.dispatched.lowerBound + ", marked " + (w.transport?.outcomes?.marked ?? "n/a") +
         ", http 2xx " + (w.transport?.http?.okCount ?? "n/a") + "; failures recorded in db >= " + w.progress.retried.lowerBound +
         ", observed " + (w.transport ? w.transport.outcomes.retry_scheduled + w.transport.outcomes.permanent_rejection : "n/a") : "") +
+      (w.recoveredTransport?.count ? "; recovered provider timeouts " + w.recoveredTransport.count + " (max recovery " +
+        w.recoveredTransport.maxRecoveryMs + " ms, rule " + w.recoveredTransport.rule + ")" : "") +
       (w.progress?.nested?.failureSite ? "; failure site " + failureSiteText(w.progress.nested.failureSite) : "") +
       (w.transportProblems?.length ? "; transport evidence incomplete: " + w.transportProblems.join(", ") : "") + "."),
     ...(evidence.warmup ? ["Realtime warm-up (qualification-only): " + evidence.warmup.status + "; " +
@@ -842,6 +874,7 @@ async function qualify(directory) {
             gate === "B" && !nestedEvidence(result) && "nested_streams",
             sourceBound && !progressEvidence(result, targets.length) && "case_progress"].filter(Boolean),
           transportProblems: transportProblems(result),
+          recoveredTransport: recoveredTransport(result),
           ...(gate === "B" ? { nestedProblems: nestedProblems(result) } : {}),
           ...(sourceBound ? { progressProblems: progressProblems(result, targets.length) } : {}),
           ...(report ? { report } : {}) });
@@ -953,4 +986,4 @@ if (require.main === module) main().catch(error => {
   process.stderr.write((safe ? message : "QUALIFICATION_HARNESS_FAILED") + "\n");
   process.exitCode = 1;
 });
-module.exports = { failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };
+module.exports = { RECOVERY, recoveredTransport, failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };

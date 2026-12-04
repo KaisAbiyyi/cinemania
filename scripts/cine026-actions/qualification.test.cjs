@@ -319,6 +319,63 @@ test("unconfirmed cleanup, setup failure, interruption or missing workload keep 
   assert.equal(decideVerdict(freshEvidence("preflight"), false), "READ-ONLY PREFLIGHT PASSED");
 });
 
+test("try numbers and second-try successes are carried when valid and dropped, never fatal, when malformed", () => {
+  const failure = extra => ({ category: "client_deadline", code: null, phase: "request_written_awaiting_response", ms: 1501, version: 16,
+    startedAt: "2026-12-04T14:02:25.739Z", httpResponseReceived: false, outbox: [], ...extra });
+  const base = { http: { count: 3, okCount: 3, nonOkCount: 0, maxMs: 450, over1000Ms: 0, over1400Ms: 0 },
+    outcomes: { marked: 3, retry_scheduled: 0, deferred: 0, permanent_rejection: 0 }, omittedFailures: 0 };
+  const state = {};
+  observeLine(state, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify({ ...base, secondTryOk: 1, failures: [failure({ try: 1, socket: "should-not-leak" })] }));
+  assert.equal(state.transport.failures[0].try, 1);
+  assert.equal(state.transport.secondTryOk, 1);
+  assert.equal(JSON.stringify(state).includes("should-not-leak"), false);
+  const damaged = {};
+  observeLine(damaged, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify({ ...base, secondTryOk: -1, failures: [failure({ try: 3 })] }));
+  assert.equal(damaged.transport.failures.length, 1);
+  assert.equal("try" in damaged.transport.failures[0], false);
+  assert.equal("secondTryOk" in damaged.transport, false);
+  const legacy = {};
+  observeLine(legacy, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify({ ...base, failures: [failure({})] }));
+  assert.equal(legacy.transport.failures.length, 1);
+});
+
+test("recovered-transport-v1: a failed publish attempt passes only when its version is marked in time and within the bound on count", () => {
+  const { recoveredTransport, RECOVERY } = require("./qualification.cjs");
+  const zero = keys => Object.fromEntries(keys.split(" ").map(key => [key, 0]));
+  const metrics = { leaseRelease: "released", cleanupVerified: true,
+    counts: zero("capacity escapedReset checkedOutReset idleReset lockTimeout providerTransport providerStatus"),
+    peaks: zero("pending poison retries oldest_pending_ms advisory_waiters idle_transactions other_role_sessions"),
+    final: zero("rooms participants votes events pending poison retries oldest_pending_ms advisory_locks advisory_waiters idle_transactions other_role_sessions other_role_nonidle_sessions") };
+  const ok = { exitCode: 0, terminalMilestone: true, metrics, transport: { http: { okCount: 5, nonOkCount: 0 }, failures: [], omittedFailures: 0 } };
+  const failure = markedAfter => ({ category: "client_deadline", code: null, phase: "request_written_awaiting_response", ms: 1501, version: 16,
+    startedAt: null, httpResponseReceived: false,
+    outbox: markedAfter === null ? [{ outcome: "retry_scheduled", attempt: 1, count: 1, observedAfterFailureMs: 100 }]
+      : [{ outcome: "retry_scheduled", attempt: 1, count: 1, observedAfterFailureMs: 100 }, { outcome: "marked", attempt: 2, count: 1, observedAfterFailureMs: markedAfter }] });
+  const run = (failures, { providerTransport = failures.length, providerStatus = 0, omittedFailures = 0, nonOkCount = 0 } = {}) => ({
+    ...ok, metrics: { ...metrics, counts: { ...metrics.counts, providerTransport, providerStatus } },
+    transport: { http: { okCount: 5, nonOkCount }, failures, omittedFailures } });
+
+  assert.deepEqual(RECOVERY, { rule: "recovered-transport-v1", maxFailures: 3, maxRecoveryMs: 10_000 });
+  assert.equal(stableWorkload(run([])), true, "no failure still passes");
+  assert.equal(stableWorkload(run([failure(400)])), true);
+  assert.deepEqual(recoveredTransport(run([failure(400), failure(2500)])), { count: 2, maxRecoveryMs: 2500, rule: "recovered-transport-v1" });
+  assert.equal(stableWorkload(run([failure(10_000)])), true, "exactly at the bound");
+  assert.equal(stableWorkload(run([failure(10_001)])), false, "one millisecond late");
+  assert.equal(stableWorkload(run([failure(null)])), false, "never marked after the failure");
+  assert.equal(stableWorkload(run([failure(400), failure(null)])), false, "one recovered does not excuse another");
+  assert.equal(stableWorkload(run([failure(1), failure(1), failure(1)])), true, "three recovered failures");
+  assert.equal(stableWorkload(run([failure(1), failure(1), failure(1), failure(1)])), false, "a fourth failure");
+  // The supervisor count and the observed failures must agree, in both directions.
+  assert.equal(stableWorkload(run([failure(400)], { providerTransport: 0 })), false);
+  assert.equal(stableWorkload(run([failure(400)], { providerTransport: 2 })), false);
+  assert.equal(stableWorkload(run([], { providerTransport: 1 })), false, "a counted failure with no record");
+  // Zero tolerance elsewhere.
+  assert.equal(stableWorkload(run([failure(400)], { providerStatus: 1 })), false);
+  assert.equal(stableWorkload(run([failure(400)], { omittedFailures: 1 })), false);
+  assert.equal(stableWorkload(run([failure(400)], { nonOkCount: 1 })), false);
+  assert.equal(stableWorkload({ ...run([failure(400)]), executionTimedOut: true }), false);
+});
+
 test("a workload with unverified cleanup fails its Gate A stage, so cleanup failures stay blocking", () => {
   const zero = keys => Object.fromEntries(keys.split(" ").map(key => [key, 0]));
   const metrics = { leaseRelease: "released", cleanupVerified: true,

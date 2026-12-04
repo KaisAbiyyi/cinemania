@@ -198,6 +198,11 @@ test("only canonical lines rebuilt from allowlisted fields can leave a nested pr
       `[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":412,"kind":"http","status":202}`],
     [`[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":1500,"kind":"transport","category":"client_deadline","phase":"unobserved","code":"ABORT_ERR","startedAt":"2026-11-24T05:00:00.000Z","note":"${CANARY}"}`,
       `[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":1500,"kind":"transport","category":"client_deadline","code":"ABORT_ERR","phase":"unobserved","startedAt":"2026-11-24T05:00:00.000Z"}`],
+    [`[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"new","connAgeMs":0,"sinceLastUseMs":12,"try":2,"socket":"${CANARY}"}`,
+      `[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"new","connAgeMs":0,"sinceLastUseMs":12,"try":2}`],
+    // Connection and try fields are kept only as tokens and non-negative integers.
+    [`[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"has spaces ${CANARY}","connAgeMs":-1,"sinceLastUseMs":1.5,"try":"2"}`,
+      `[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202}`],
     [`[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7,"attempt":1,"outcome":"marked","room":"${CANARY}"}`,
       `[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7,"attempt":1,"outcome":"marked"}`],
     [`[CINEMATCH_REALTIME_ATTEMPT_FAILURE] transport ${CANARY}`, "[CINEMATCH_REALTIME_ATTEMPT_FAILURE] transport"],
