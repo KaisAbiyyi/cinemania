@@ -15,7 +15,7 @@ const { aggregate, summarizeAggregate, parseRunIds } = require("./aggregate.cjs"
 const candidate = path.resolve("candidate");
 const temp = process.env.RUNNER_TEMP;
 const project = "dmrbticnsczhyaiftrar";
-const sha = "c8469957a5eaf48f903d478169002115e064c40c";
+const sha = "a223b31c9afc6f55da2df041a0a0b6ad6c6e7c33";
 // Gate C runs one browser per dispatch: 13 cases at their declared limits (about 52 minutes) fit one job, while the
 // 39 cases of all three browsers (about 146 minutes) do not. Complete A-D acceptance is the `aggregate` of five runs
 // (see aggregate.cjs): gate-a-only, gate-b-only and the three gate-c modes, all on the same workflow SHA.
@@ -137,6 +137,21 @@ function readMetrics(value) {
   };
 }
 
+// Optional step 8 diagnostics from the candidate's Gate B script. They never decide a verdict, so anything that is not
+// exactly an enumerated status and non-negative integers is dropped rather than becoming a missing-evidence failure.
+const httpStatus = value => Number.isSafeInteger(value) && value >= 100 && value <= 599;
+function readStep8Warmup(value) {
+  if (!httpStatus(value?.routeStatus) || !httpStatus(value?.readStatus) || !count(value.routeMs) || !count(value.readMs)) return null;
+  return { routeStatus: value.routeStatus, routeMs: value.routeMs, readStatus: value.readStatus, readMs: value.readMs };
+}
+
+function readStep8First(value) {
+  const status = value?.status === null ? null : value?.status;
+  const ms = value?.ms === null ? null : value?.ms;
+  if ((status !== null && !httpStatus(status)) || (ms !== null && !count(ms)) || value?.hintReceived !== false) return null;
+  return { status, ms, hintReceived: false };
+}
+
 function readWorker(value) {
   const timings = key => Array.isArray(value[key]) && value[key].length === 2 &&
     value[key].every(ms => Number.isFinite(ms) && ms >= 0);
@@ -207,7 +222,7 @@ function readTransport(value) {
 
 function observeLine(state, line, context) {
   if (observeProgressLine(state, line, context)) return true;
-  const match = /^(CINE026_HOSTED_FAILURE|CINE026_HOSTED_SHUTDOWN|CINE026_HOSTED_METRICS|CINE026_WORKER_RECOVERY|CINE026_TRANSPORT_DIAGNOSTICS|CINE026_TRANSPORT_PARTIAL) (.+)$/.exec(line);
+  const match = /^(CINE026_HOSTED_FAILURE|CINE026_HOSTED_SHUTDOWN|CINE026_HOSTED_METRICS|CINE026_WORKER_RECOVERY|CINE026_TRANSPORT_DIAGNOSTICS|CINE026_TRANSPORT_PARTIAL|CINE026_STEP8_WARMUP|CINE026_STEP8_FIRST) (.+)$/.exec(line);
   if (!match) return;
   let payload;
   try { payload = JSON.parse(match[2]); } catch { return; }
@@ -218,6 +233,14 @@ function observeLine(state, line, context) {
   }
   if (match[1] === "CINE026_HOSTED_METRICS") state.metrics = readMetrics(payload);
   if (match[1] === "CINE026_WORKER_RECOVERY") state.worker = readWorker(payload);
+  if (match[1] === "CINE026_STEP8_WARMUP") {
+    const warmup = readStep8Warmup(payload);
+    if (warmup) state.step8 = { ...state.step8, warmup };
+  }
+  if (match[1] === "CINE026_STEP8_FIRST") {
+    const first = readStep8First(payload);
+    if (first) state.step8 = { ...state.step8, first };
+  }
   if (match[1] === "CINE026_TRANSPORT_DIAGNOSTICS") state.transport = readTransport(payload) ?? undefined;
   if (match[1] === "CINE026_TRANSPORT_PARTIAL") {
     const snapshot = readTransport(payload);

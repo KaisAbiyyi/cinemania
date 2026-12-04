@@ -328,7 +328,7 @@ test("the bridge cooperatively stops the active child and preserves the supervis
 test("a worker recovery proof cannot certify zero failures from an empty terminal transport report", async () => {
   const f = fakeSupervisor();
   f.line("CINE026_WORKER_RECOVERY " + JSON.stringify({
-    appCommit: "c8469957a5eaf48f903d478169002115e064c40c", versions: [6, 7],
+    appCommit: "a223b31c9afc6f55da2df041a0a0b6ad6c6e7c33", versions: [6, 7],
     receiptToPrivateHintMs: [12, 13], receiptToDurableReadbackMs: [19, 21],
   }));
   f.terminal(0, { ...transport, http: { ...transport.http, count: 0, okCount: 0, maxMs: 0 } });
@@ -336,6 +336,19 @@ test("a worker recovery proof cannot certify zero failures from an empty termina
   assert.deepEqual(result.worker.versions, [6, 7]);
   assert.equal(verifiedCleanup(result), true);
   assert.equal(stableWorkload(result), false);
+});
+
+test("the Gate B step 8 diagnostics reach the evidence through the supervisor relay and nothing beside them", async () => {
+  const f = fakeSupervisor();
+  f.line("CINE026_STEP8_WARMUP " + JSON.stringify({ routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 }));
+  f.line("CINE026_STEP8_FIRST " + JSON.stringify({ status: 200, ms: 900, hintReceived: false }));
+  f.line("CINE026_STEP8_OTHER " + JSON.stringify({ routeStatus: 401, routeMs: 1, readStatus: 200, readMs: 1 }));
+  f.terminal(0, transport);
+  const result = await f.done;
+  assert.deepEqual(result.step8, {
+    warmup: { routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 },
+    first: { status: 200, ms: 900, hintReceived: false },
+  });
 });
 
 test("an unsolicited supervisor stop cannot pass even with exit 0 and complete cleanup", async () => {

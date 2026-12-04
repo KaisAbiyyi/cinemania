@@ -310,7 +310,8 @@ async function runSupervisor({
           if (attemptFailed || (line.includes("[CINEMATCH_REALTIME_") && now() - lastSnapshot >= 5_000)) snapshot();
           // The outer runner rebuilds the worker proof from its allowlist.
           if (kind === "workload" && args[0] === "--worker-qualification" &&
-              line.startsWith("CINE026_WORKER_RECOVERY ")) emit(line);
+              (line.startsWith("CINE026_WORKER_RECOVERY ") || line.startsWith("CINE026_STEP8_WARMUP ") ||
+               line.startsWith("CINE026_STEP8_FIRST "))) emit(line);
         });
         children.add(child);
         return {
