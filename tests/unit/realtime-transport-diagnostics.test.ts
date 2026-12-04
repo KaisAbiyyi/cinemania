@@ -59,16 +59,19 @@ it("records a sanitized transport failure without credentials, URLs, room identi
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const publish = createSupabasePublisher(ORIGIN, SECRET, async () => { throw fetchFailed(coded("ECONNRESET")); });
   await expect(publish({ roomId: ROOM, version: 8 })).rejects.toThrow("Realtime provider request failed");
-  const [record] = lines(warn, "ATTEMPT");
-  expect(record).toMatchObject({ kind: "transport", v: 8, category: "connection_reset", code: "ECONNRESET", phase: "unobserved" });
+  // A reset is retried once at once, so there are two attempts of the same publish, numbered by `try`.
+  const [record, retried] = lines(warn, "ATTEMPT");
+  expect(lines(warn, "ATTEMPT")).toHaveLength(2);
+  expect(retried).toMatchObject({ kind: "transport", try: 2, category: "connection_reset" });
+  expect(record).toMatchObject({ kind: "transport", v: 8, category: "connection_reset", code: "ECONNRESET", phase: "unobserved", try: 1 });
   expect(record.r).toMatch(/^[0-9a-f]{8}$/);
   expect(Number.isInteger(record.ms)).toBe(true);
   const everything = warn.mock.calls.flat().join("\n");
   expect(everything).not.toContain(ROOM);
   expect(everything).not.toContain(SECRET);
   expect(everything).not.toMatch(/supabase\.co|apikey|authorization|private detail|10\.0\.0\.1/i);
-  // The legacy gate counter still sees exactly one transport failure.
-  expect(warn.mock.calls.map(call => call.join(" ")).filter(line => line.startsWith("[CINEMATCH_REALTIME_ATTEMPT_FAILURE] transport"))).toHaveLength(1);
+  // The legacy gate counter sees every failed attempt, including the one that is retried.
+  expect(warn.mock.calls.map(call => call.join(" ")).filter(line => line.startsWith("[CINEMATCH_REALTIME_ATTEMPT_FAILURE] transport"))).toHaveLength(2);
 });
 
 it("records successful and non-2xx responses so near-deadline latency is visible", async () => {
@@ -155,7 +158,7 @@ it("aggregates only allowlisted fields and joins a failed attempt to its outbox 
   expect(summary.failures).toEqual([{
     category: "client_deadline", code: null, phase: "request_written_awaiting_response", ms: 1502, version: 8,
     startedAt: "2026-11-24T00:00:01.000Z", httpResponseReceived: false,
-    connection: { reuse: "reused", ageMs: 41_000, sinceLastUseMs: 9_000 },
+    connection: { reuse: "reused", ageMs: 41_000, sinceLastUseMs: 9_000 }, try: null,
     outbox: [
       { outcome: "retry_scheduled", attempt: 1, count: 1, observedAfterFailureMs: 100 },
       { outcome: "deferred", attempt: 2, count: 6, observedAfterFailureMs: 1000 },
@@ -163,6 +166,34 @@ it("aggregates only allowlisted fields and joins a failed attempt to its outbox 
     ],
   }]);
   expect(JSON.stringify(summary)).not.toMatch(/secret|supabase\.co|0a1b2c3d/);
+});
+
+it("carries the try number, counts second tries that succeed, and resolves every failure that shares a room and version", () => {
+  let clock = 1_000;
+  const aggregate = createTransportDiagnostics(() => clock);
+  const token = "0a1b2c3d";
+  const failed = (tryNo: unknown, ms = 1501) => aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({
+    kind: "transport", r: token, v: 16, ms, startedAt: "2026-12-04T14:02:25.739Z", phase: "request_written_awaiting_response",
+    category: "client_deadline", try: tryNo })}`);
+  failed(1);
+  clock = 1_050;
+  failed(1);            // a second process failed the same version
+  failed("2");          // not an integer 1 or 2: treated as unknown
+  clock = 2_000;
+  aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({ kind: "http", r: token, v: 16, ms: 380, status: 202, try: 2 })}`);
+  aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({ kind: "http", r: token, v: 17, ms: 300, status: 202, try: 1 })}`);
+  aggregate.observe(`[CINEMATCH_REALTIME_ATTEMPT] ${JSON.stringify({ kind: "http", r: token, v: 18, ms: 300, status: 503, try: 2 })}`);
+  clock = 2_500;
+  aggregate.observe(`[CINEMATCH_REALTIME_OUTBOX] ${JSON.stringify({ r: token, v: 16, attempt: 1, outcome: "marked" })}`);
+  const summary = aggregate.summary();
+  expect(summary.secondTryOk).toBe(1);
+  expect(summary.failures.map((failure: { try: number | null }) => failure.try)).toEqual([1, 1, null]);
+  // Each failure keeps its own clock, and every one of them sees the terminal outcome.
+  expect(summary.failures.map((failure: { outbox: { outcome: string; observedAfterFailureMs: number }[] }) => failure.outbox)).toEqual([
+    [{ outcome: "marked", attempt: 1, count: 1, observedAfterFailureMs: 1500 }],
+    [{ outcome: "marked", attempt: 1, count: 1, observedAfterFailureMs: 1450 }],
+    [{ outcome: "marked", attempt: 1, count: 1, observedAfterFailureMs: 1450 }],
+  ]);
 });
 
 it("buckets latency by connection reuse and treats unknown values as unobserved", () => {
@@ -235,4 +266,34 @@ it("observes a new, then a reused, real connection without identifying it", asyn
   expect(second.ageMs).toBeGreaterThanOrEqual(60);
   expect(second.sinceLastUseMs).toBeGreaterThanOrEqual(55);
   expect(Object.keys(second).sort()).toEqual(["ageMs", "reuse", "sinceLastUseMs"]);
+});
+
+it("a request cancelled by its deadline leaves a connection that the immediate retry replaces", async () => {
+  vi.stubEnv("CINEMATCH_REALTIME_DIAGNOSTICS", "1");
+  let requests = 0;
+  server = createServer((_request, response) => {
+    // The first request is accepted and never answered; the retry is answered at once.
+    if (++requests === 1) return;
+    response.writeHead(202, { connection: "keep-alive" });
+    response.end();
+  });
+  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  const url = new URL(`http://127.0.0.1:${port}/realtime/v1/api/broadcast/room%3Aretry/events/room_changed?private=true`);
+  const attempt = async (deadlineMs: number) => {
+    const tracker = trackRequestPhase(url.pathname + url.search);
+    try {
+      const response = await fetch(url, { method: "POST", body: "{}", signal: AbortSignal.timeout(deadlineMs) });
+      await response.arrayBuffer();
+      return { ok: true, connection: tracker.connection() };
+    } catch (error) {
+      return { ok: false, name: (error as Error).name, connection: tracker.connection() };
+    } finally { tracker.done(); }
+  };
+  const first = await attempt(300);
+  const second = await attempt(2000);
+  expect(first).toMatchObject({ ok: false, name: "TimeoutError" });
+  expect(second.ok).toBe(true);
+  // The aborted socket was destroyed, so the retry opened a fresh connection instead of reusing it.
+  expect(second.connection.reuse).toBe("new");
 });
