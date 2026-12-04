@@ -376,6 +376,30 @@ test("recovered-transport-v1: a failed publish attempt passes only when its vers
   assert.equal(stableWorkload({ ...run([failure(400)]), executionTimedOut: true }), false);
 });
 
+test("recovered-transport-v1 is defensive on raw in-memory input: malformed evidence is not recovered and never throws (GH-101 N1)", () => {
+  const { recoveredTransport } = require("./qualification.cjs");
+  const step = (extra = {}) => ({ outcome: "marked", attempt: 2, count: 1, observedAfterFailureMs: 100, ...extra });
+  const failure = outbox => ({ category: "client_deadline", phase: "request_written_awaiting_response", ms: 1501, version: 16, outbox });
+  const run = failures => ({ metrics: { counts: { providerTransport: failures.length } }, transport: { failures, omittedFailures: 0 } });
+  assert.deepEqual(recoveredTransport(run([failure([step()])])), { count: 1, maxRecoveryMs: 100, rule: "recovered-transport-v1" });
+  for (const bad of [-1, Number.NaN, Infinity, 1.5, "100", null, undefined, {}, []]) {
+    assert.equal(recoveredTransport(run([failure([step({ observedAfterFailureMs: bad })])])), null, "observedAfterFailureMs " + String(bad));
+  }
+  // A malformed step beside a valid marked step is still malformed evidence.
+  assert.equal(recoveredTransport(run([failure([step(), step({ observedAfterFailureMs: -5, outcome: "retry_scheduled" })])])), null);
+  for (const bad of [undefined, null, "marked", 7, {}]) {
+    assert.equal(recoveredTransport(run([{ ...failure([]), outbox: bad }])), null, "outbox " + JSON.stringify(bad));
+  }
+  assert.equal(recoveredTransport(run([failure([null])])), null);
+  assert.equal(recoveredTransport(run([failure(["marked"])])), null);
+  assert.equal(recoveredTransport(run([null])), null);
+  assert.equal(recoveredTransport(run(["x"])), null);
+  assert.equal(recoveredTransport({}), null);
+  assert.equal(recoveredTransport({ transport: {} }), null);
+  assert.equal(recoveredTransport(null), null);
+  assert.equal(recoveredTransport(undefined), null);
+});
+
 test("a workload with unverified cleanup fails its Gate A stage, so cleanup failures stay blocking", () => {
   const zero = keys => Object.fromEntries(keys.split(" ").map(key => [key, 0]));
   const metrics = { leaseRelease: "released", cleanupVerified: true,
