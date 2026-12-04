@@ -58,13 +58,10 @@ it("accepts explicitly enabled loopback HTTP only outside production", () => {
   expect(() => createSupabasePublisher("https://project.supabase.co", "key")).not.toThrow();
 });
 
-it.each([500, 503, "timeout"] as const)("defers further sends for 5s after provider outage (%s) without a second request", async fault => {
+it.each([500, 503] as const)("defers further sends for 5s after provider outage (%s) without a second request", async fault => {
   const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  const send = vi.fn(async () => {
-    if (fault === "timeout") throw new DOMException("timed out", "TimeoutError");
-    return new Response(null, { status: fault });
-  });
+  const send = vi.fn(async () => new Response(null, { status: fault }));
   const publish = createSupabasePublisher("https://exampleproject.supabase.co", "synthetic-key", send as unknown as typeof fetch);
   const hint = { roomId: "synthetic-room", version: 1 };
   await expect(publish(hint)).rejects.not.toBeInstanceOf(PublicationDeferredError);
@@ -88,4 +85,86 @@ it("does not enter the outage cooldown for success or permanent rejection", asyn
   status = 202;
   await publish({ roomId: "r", version: 2 });
   expect(send).toHaveBeenCalledTimes(3);
+});
+
+const timedOut = () => new DOMException("timed out", "TimeoutError");
+const fetchFailed = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("detail"), { code }) });
+const publisherFor = (send: ReturnType<typeof vi.fn>) =>
+  createSupabasePublisher("https://exampleproject.supabase.co", "synthetic-key", send as unknown as typeof fetch);
+
+it("retries one timed-out request immediately and starts no cooldown when the retry succeeds", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(10_000);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let calls = 0;
+  const send = vi.fn(async () => { if (++calls === 1) throw timedOut(); return new Response(null, { status: 202 }); });
+  const publish = publisherFor(send);
+  await expect(publish({ roomId: "r", version: 16 })).resolves.toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(2);
+  // No cooldown: an unrelated hint is sent at once instead of being deferred for 5 s.
+  await publish({ roomId: "other", version: 3 });
+  expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("starts the 5s cooldown only after the immediate retry fails too", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const send = vi.fn(async () => { throw timedOut(); });
+  const publish = publisherFor(send);
+  const hint = { roomId: "r", version: 16 };
+  const failure = await publish(hint).catch(error => error);
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure).not.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(2);
+  await expect(publish(hint)).rejects.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(2);
+  clock.mockReturnValue(15_001);
+  await expect(publish(hint)).rejects.not.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(4);
+});
+
+it.each([
+  ["reset", () => fetchFailed("ECONNRESET")],
+  ["closed", () => fetchFailed("UND_ERR_SOCKET")],
+] as const)("also retries a connection that was %s once", async (_name, error) => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let calls = 0;
+  const send = vi.fn(async () => { if (++calls === 1) throw error(); return new Response(null, { status: 202 }); });
+  await publisherFor(send)({ roomId: "r", version: 2 });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  ["dns", () => fetchFailed("ENOTFOUND")],
+  ["connect timeout", () => fetchFailed("UND_ERR_CONNECT_TIMEOUT")],
+  ["refused", () => fetchFailed("ECONNREFUSED")],
+  ["tls", () => fetchFailed("CERT_HAS_EXPIRED")],
+  ["redirect", () => new TypeError("fetch failed")],
+  ["abort", () => Object.assign(new Error("x"), { name: "AbortError" })],
+] as const)("does not retry a %s failure and enters the cooldown at once", async (_name, error) => {
+  vi.spyOn(Date, "now").mockReturnValue(10_000);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const send = vi.fn(async () => { throw error(); });
+  const publish = publisherFor(send);
+  await expect(publish({ roomId: "r", version: 2 })).rejects.not.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(publish({ roomId: "r", version: 3 })).rejects.toBeInstanceOf(PublicationDeferredError);
+});
+
+it.each([
+  [401, PublicationAuthorizationError], [403, PublicationAuthorizationError], [413, PermanentPublicationError],
+] as const)("never retries an HTTP %s response", async (status, expected) => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const send = vi.fn(async () => new Response(null, { status }));
+  await expect(publisherFor(send)({ roomId: "r", version: 1 })).rejects.toBeInstanceOf(expected);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("gives every attempt the same 1500 ms deadline", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const deadline = vi.spyOn(AbortSignal, "timeout");
+  let calls = 0;
+  const send = vi.fn(async () => { if (++calls === 1) throw timedOut(); return new Response(null, { status: 202 }); });
+  await publisherFor(send)({ roomId: "r", version: 4 });
+  expect(deadline.mock.calls).toEqual([[1500], [1500]]);
 });

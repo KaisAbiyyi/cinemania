@@ -24,7 +24,9 @@ function createTransportDiagnostics(now = Date.now) {
   const http = { count: 0, okCount: 0, nonOkCount: 0, maxMs: 0, over1000Ms: 0, over1400Ms: 0 };
   const connections = Object.fromEntries([...REUSE].map(kind => [kind, { count: 0, maxMs: 0, over500Ms: 0, maxSinceLastUseMs: 0 }]));
   const failures = [];
+  // Several failed attempts can share a room and version (an app and a worker, or a retry), so each key keeps all of them.
   const open = new Map();
+  let secondTryOk = 0;
   const outcomes = { marked: 0, retry_scheduled: 0, deferred: 0, permanent_rejection: 0 };
   let omittedFailures = 0;
 
@@ -38,12 +40,18 @@ function createTransportDiagnostics(now = Date.now) {
     };
   }
 
+  // 1 or 2 when the publisher reports which try of one publish this was; null for candidates that predate the field.
+  function tryOf(record) {
+    return record.try === 1 || record.try === 2 ? record.try : null;
+  }
+
   function attempt(record) {
     if (typeof record.r !== "string" || !/^[0-9a-f]{8}$/.test(record.r) || !nonNegative(record.v) || !nonNegative(record.ms)) return;
     if (record.kind === "http" && Number.isSafeInteger(record.status) && record.status >= 100 && record.status <= 599) {
       http.count++;
       if (record.status >= 200 && record.status < 300) http.okCount++; else http.nonOkCount++;
       http.maxMs = Math.max(http.maxMs, record.ms);
+      if (record.try === 2 && record.status >= 200 && record.status < 300) secondTryOk++;
       if (record.ms > 1000) http.over1000Ms++;
       if (record.ms > 1400) http.over1400Ms++;
       const connection = connectionOf(record);
@@ -58,10 +66,11 @@ function createTransportDiagnostics(now = Date.now) {
         category: record.category,
         code: typeof record.code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(record.code) ? record.code : null,
         phase: record.phase, ms: record.ms, version: record.v, startedAt: stamp(record.startedAt),
-        httpResponseReceived: false, connection: connectionOf(record), outbox: [],
+        httpResponseReceived: false, connection: connectionOf(record), try: tryOf(record), outbox: [],
       };
       failures.push(entry);
-      open.set(record.r + ":" + record.v, { entry, observedAt: now() });
+      const key = record.r + ":" + record.v;
+      open.set(key, [...(open.get(key) ?? []), { entry, observedAt: now() }]);
     }
   }
 
@@ -69,17 +78,17 @@ function createTransportDiagnostics(now = Date.now) {
     if (typeof record.r !== "string" || !/^[0-9a-f]{8}$/.test(record.r) || !nonNegative(record.v) ||
       !nonNegative(record.attempt) || !OUTCOMES.has(record.outcome)) return;
     outcomes[record.outcome]++;
-    const failure = open.get(record.r + ":" + record.v);
-    if (!failure) return;
-    const log = failure.entry.outbox;
-    const last = log[log.length - 1];
-    if (last && last.outcome === record.outcome && last.attempt === record.attempt) { last.count++; return; }
-    // Repeated deferrals are collapsed; the terminal "marked" outcome is always retained.
-    if (log.length < MAX_OUTBOX_PER_FAILURE || record.outcome === "marked") {
-      log.push({
-        outcome: record.outcome, attempt: record.attempt, count: 1,
-        observedAfterFailureMs: Math.max(0, now() - failure.observedAt),
-      });
+    for (const failure of open.get(record.r + ":" + record.v) ?? []) {
+      const log = failure.entry.outbox;
+      const last = log[log.length - 1];
+      if (last && last.outcome === record.outcome && last.attempt === record.attempt) { last.count++; continue; }
+      // Repeated deferrals are collapsed; the terminal "marked" outcome is always retained.
+      if (log.length < MAX_OUTBOX_PER_FAILURE || record.outcome === "marked") {
+        log.push({
+          outcome: record.outcome, attempt: record.attempt, count: 1,
+          observedAfterFailureMs: Math.max(0, now() - failure.observedAt),
+        });
+      }
     }
   }
 
@@ -97,6 +106,7 @@ function createTransportDiagnostics(now = Date.now) {
         http: { ...http }, outcomes: { ...outcomes },
         connections: Object.fromEntries(Object.entries(connections).map(([kind, bucket]) => [kind, { ...bucket }])),
         failures: failures.map(failure => ({ ...failure, connection: { ...failure.connection }, outbox: [...failure.outbox] })), omittedFailures,
+        secondTryOk,
       };
     },
   };
