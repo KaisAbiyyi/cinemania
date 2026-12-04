@@ -7,7 +7,9 @@
 const TOKEN = /^[A-Za-z0-9_:.-]{1,64}$/;
 const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const FIELDS = {
-  ATTEMPT: ["r", "v", "ms", "kind", "status", "category", "code", "phase", "startedAt"],
+  // conn, connAgeMs, sinceLastUseMs (connection reuse) and try (1 or 2) are an enumeration and small integers; the
+  // aggregator re-validates them, so an unknown value only ever becomes "unobserved" or null.
+  ATTEMPT: ["r", "v", "ms", "kind", "status", "category", "code", "phase", "startedAt", "conn", "connAgeMs", "sinceLastUseMs", "try"],
   OUTBOX: ["r", "v", "attempt", "outcome"],
 };
 const RECORD_LINE = /\[CINEMATCH_REALTIME_(ATTEMPT|OUTBOX)\] (\{[^\n]*\})\s*$/;
@@ -122,12 +124,17 @@ function createFailureSiteReader() {
   };
 }
 
+// Fields that are only ever integers, and the one enumeration, are held to that shape rather than to the generic token.
+const INTEGER_ONLY = new Set(["connAgeMs", "sinceLastUseMs", "try"]);
+const CONNECTION_REUSE = new Set(["new", "reused", "unobserved"]);
+
 function pick(record, names) {
   const out = {};
   for (const name of names) {
     const value = record[name];
     if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) out[name] = value;
-    else if (typeof value === "string" && (name === "startedAt" ? STAMP.test(value) : TOKEN.test(value))) out[name] = value;
+    else if (typeof value === "string" && !INTEGER_ONLY.has(name) &&
+      (name === "startedAt" ? STAMP.test(value) : name === "conn" ? CONNECTION_REUSE.has(value) : TOKEN.test(value))) out[name] = value;
   }
   return out;
 }

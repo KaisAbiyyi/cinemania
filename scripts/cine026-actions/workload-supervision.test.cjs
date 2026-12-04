@@ -328,7 +328,7 @@ test("the bridge cooperatively stops the active child and preserves the supervis
 test("a worker recovery proof cannot certify zero failures from an empty terminal transport report", async () => {
   const f = fakeSupervisor();
   f.line("CINE026_WORKER_RECOVERY " + JSON.stringify({
-    appCommit: "a223b31c9afc6f55da2df041a0a0b6ad6c6e7c33", versions: [6, 7],
+    appCommit: "3690ba9575ea8f39680a0533c38c004722dda621", versions: [6, 7],
     receiptToPrivateHintMs: [12, 13], receiptToDurableReadbackMs: [19, 21],
   }));
   f.terminal(0, { ...transport, http: { ...transport.http, count: 0, okCount: 0, maxMs: 0 } });

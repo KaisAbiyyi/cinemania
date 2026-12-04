@@ -37,7 +37,7 @@ permissions:
 
 env:
   NODE_VERSION: '24.21.0'
-  CANDIDATE: a223b31c9afc6f55da2df041a0a0b6ad6c6e7c33
+  CANDIDATE: 3690ba9575ea8f39680a0533c38c004722dda621
   PROJECT: dmrbticnsczhyaiftrar
 
 jobs:
