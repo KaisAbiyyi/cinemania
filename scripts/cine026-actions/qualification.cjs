@@ -562,11 +562,15 @@ const RECOVERY = Object.freeze({ rule: "recovered-transport-v1", maxFailures: 3,
 // satisfy the rule: a failure without a later "marked" outcome inside the bound, too many failures, an omitted failure,
 // or a supervisor count that does not match the failures the aggregator observed.
 function recoveredTransport(result) {
-  const failures = result.transport?.failures;
+  const failures = result?.transport?.failures;
   if (!Array.isArray(failures) || result.transport.omittedFailures !== 0 || failures.length > RECOVERY.maxFailures ||
     result.metrics?.counts?.providerTransport !== failures.length) return null;
   let maxRecoveryMs = 0;
   for (const failure of failures) {
+    // `readTransport` already rejects these shapes, but this function is exported and also takes in-memory input, so
+    // it does not rely on that: anything that is not a well-formed outbox with non-negative integer timings is "not
+    // recovered", never a pass and never a throw.
+    if (!Array.isArray(failure?.outbox) || !failure.outbox.every(step => step !== null && typeof step === "object" && count(step.observedAfterFailureMs))) return null;
     const marked = failure.outbox.find(step => step.outcome === "marked");
     if (!marked || marked.observedAfterFailureMs > RECOVERY.maxRecoveryMs) return null;
     maxRecoveryMs = Math.max(maxRecoveryMs, marked.observedAfterFailureMs);
