@@ -1,9 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRobotsConfig } from "@/app/robots";
 import { createSiteMetadata, getConfiguredSiteUrl, isPreviewDeployment } from "@/lib/metadata";
-import { parseSweepArgs } from "../../scripts/room-lifecycle-sweep";
+import { parseSweepArgs, startSweepLoop } from "../../scripts/room-lifecycle-sweep";
+
+// A "use client" directive may follow leading comments (license headers, eslint pragmas).
+const USE_CLIENT_DIRECTIVE = /^(?:\s+|\/\/[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*["']use client["']/;
 
 const ROOT = path.resolve(__dirname, "../..");
 const MATRIX = fs.readFileSync(path.join(ROOT, "docs/ops/production-env-matrix.md"), "utf8");
@@ -68,12 +71,20 @@ describe("CINE-028 production environment matrix", () => {
     }
   });
 
+  it("detects a \"use client\" directive behind leading comments", () => {
+    expect(USE_CLIENT_DIRECTIVE.test('"use client";\nexport {}')).toBe(true);
+    expect(USE_CLIENT_DIRECTIVE.test("// header\n/* eslint-disable */\n'use client';")).toBe(true);
+    expect(USE_CLIENT_DIRECTIVE.test("/**\n * License\n */\n\n\"use client\";")).toBe(true);
+    expect(USE_CLIENT_DIRECTIVE.test('import x from "y";\n"use client";')).toBe(false);
+    expect(USE_CLIENT_DIRECTIVE.test('"use server";')).toBe(false);
+  });
+
   it("never references a server secret from a client component", () => {
     const secrets = [...matrix].filter(([, cls]) => cls === "server-secret").map(([name]) => name);
     const offenders: string[] = [];
     for (const file of SOURCES) {
       const text = fs.readFileSync(file, "utf8");
-      if (!/^\s*["']use client["']/.test(text)) continue;
+      if (!USE_CLIENT_DIRECTIVE.test(text)) continue;
       for (const name of secrets) if (new RegExp(`\\b${name}\\b`).test(text)) offenders.push(`${path.relative(ROOT, file)}:${name}`);
     }
     expect(offenders).toEqual([]);
@@ -144,5 +155,71 @@ describe("CINE-028 room lifecycle sweep CLI arguments", () => {
     expect(() => parseSweepArgs(["--retention-seconds", "99999999"])).toThrow();
     expect(() => parseSweepArgs(["--dry-run", "--loop-ms", "60000"])).toThrow();
     expect(() => parseSweepArgs(["--purge-everything"])).toThrow();
+  });
+
+  it("rejects empty, whitespace, missing and non-decimal values instead of coercing them to 0", () => {
+    for (const flag of ["--retention-seconds", "--loop-ms"]) {
+      for (const raw of ["", "   ", "1e5", "0x10", "+60000", "60000.0", " 60000"]) {
+        expect(() => parseSweepArgs([flag, raw]), `${flag} ${JSON.stringify(raw)}`).toThrow();
+      }
+      expect(() => parseSweepArgs([flag]), `${flag} without value`).toThrow();
+    }
+    expect(parseSweepArgs(["--retention-seconds", "0"]).retentionSeconds).toBe(0);
+  });
+});
+
+describe("CINE-028 room lifecycle sweep loop", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("exits right after the in-flight sweep when stopped mid-sweep, without waiting loopMs", async () => {
+    vi.useFakeTimers();
+    let release!: () => void;
+    let sweeps = 0;
+    const loop = startSweepLoop(() => {
+      sweeps++;
+      return new Promise<void>((resolve) => { release = resolve; });
+    }, 300_000);
+    await Promise.resolve();
+    loop.stop(); // signal arrives while the first sweep is still running
+    release();
+    await loop.done; // would hang until the 300 s timer if `stopping` were not re-checked
+    expect(sweeps).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears the pending sleep timer when stopped between sweeps", async () => {
+    vi.useFakeTimers();
+    let sweeps = 0;
+    const loop = startSweepLoop(async () => { sweeps++; }, 60_000);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sweeps).toBe(2);
+    loop.stop();
+    loop.stop(); // idempotent
+    await loop.done;
+    expect(vi.getTimerCount()).toBe(0);
+    expect(sweeps).toBe(2);
+  });
+
+  it("keeps the sleep timer ref'd so the process stays alive between ticks", async () => {
+    let handle: ReturnType<typeof setTimeout> | undefined;
+    const realSetTimeout = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+      handle = realSetTimeout(fn, ms);
+      return handle;
+    }) as typeof setTimeout);
+    try {
+      const loop = startSweepLoop(async () => {}, 60_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(handle).toBeDefined();
+      expect(handle!.hasRef()).toBe(true);
+      loop.stop();
+      await loop.done;
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

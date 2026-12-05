@@ -27,6 +27,12 @@ export interface SweepCliOptions {
   retentionSeconds: number | undefined;
 }
 
+// Strict decimal integer: rejects "", whitespace, signs, exponents and hex, which Number()
+// would otherwise coerce (Number("") === 0), so a malformed flag fails closed.
+function parseDecimalInteger(raw: string | undefined): number {
+  return typeof raw === "string" && /^\d{1,10}$/.test(raw) ? Number(raw) : Number.NaN;
+}
+
 export function parseSweepArgs(argv: readonly string[]): SweepCliOptions {
   const options: SweepCliOptions = { dryRun: false, loopMs: null, retentionSeconds: undefined };
   for (let i = 0; i < argv.length; i++) {
@@ -34,11 +40,11 @@ export function parseSweepArgs(argv: readonly string[]): SweepCliOptions {
     if (arg === "--dry-run") {
       options.dryRun = true;
     } else if (arg === "--loop-ms") {
-      const value = Number(argv[++i]);
+      const value = parseDecimalInteger(argv[++i]);
       if (!Number.isInteger(value) || value < MIN_LOOP_MS) throw new Error(`--loop-ms must be an integer >= ${MIN_LOOP_MS}`);
       options.loopMs = value;
     } else if (arg === "--retention-seconds") {
-      const value = Number(argv[++i]);
+      const value = parseDecimalInteger(argv[++i]);
       if (!Number.isInteger(value) || value < 0 || value > MAX_RETENTION_SECONDS) {
         throw new Error(`--retention-seconds must be an integer from 0 to ${MAX_RETENTION_SECONDS}`);
       }
@@ -55,6 +61,10 @@ function log(tag: string, record: Record<string, number | string | boolean>) {
   console.log(`[CINEMATCH_ROOM_SWEEP] ${tag} ${JSON.stringify(record)}`);
 }
 
+// Unqualified `rooms` on purpose: getRoomAuthorityStore() builds PostgresRoomAuthorityStore without
+// a schema option, so the sweep's writes resolve through this same pool's search_path. Qualifying
+// the dry-run with CINEMATCH_OUTBOX_SCHEMA (read only by scripts/realtime-worker.ts) could make
+// the dry-run count a different table than the one the real sweep acts on.
 async function dryRun(pool: Pool, retentionSeconds: number) {
   const res = await pool.query<{ expirable: string; purgeable: string; live: string }>(
     `SELECT
@@ -85,6 +95,47 @@ async function sweepOnce(store: PostgresRoomAuthorityStore, options: SweepCliOpt
   return result;
 }
 
+export interface SweepLoop {
+  /** Resolves once the loop has exited (after the in-flight sweep, if any, finishes). */
+  done: Promise<void>;
+  /** Idempotent. Cancels the pending sleep immediately; an in-flight sweep is allowed to finish. */
+  stop: () => void;
+}
+
+/**
+ * Supervised sweep loop. The sleep timer is deliberately ref'd: it is what keeps the process
+ * alive between ticks once the pg pool's idle clients close. stop() clears it, and the loop
+ * re-checks `stopping` after every sweep so a signal that arrives mid-sweep never waits out
+ * a full interval.
+ */
+export function startSweepLoop(sweep: () => Promise<void>, loopMs: number): SweepLoop {
+  let stopping = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let wake: (() => void) | undefined;
+  const stop = () => {
+    stopping = true;
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    wake?.();
+    wake = undefined;
+  };
+  const done = (async () => {
+    while (!stopping) {
+      await sweep();
+      if (stopping) break;
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+        timer = setTimeout(() => {
+          timer = undefined;
+          wake = undefined;
+          resolve();
+        }, loopMs);
+      });
+    }
+  })();
+  return { done, stop };
+}
+
 function safeErrorLabel(error: unknown): string {
   const name = error instanceof Error && /^[A-Za-z][A-Za-z0-9]*$/.test(error.name) ? error.name : "UnknownError";
   const rawCode = error && typeof error === "object" && "code" in error ? (error as { code?: unknown }).code : undefined;
@@ -109,26 +160,22 @@ export async function main(argv: readonly string[] = process.argv.slice(2)) {
       await sweepOnce(store, options);
       return;
     }
-    let stopping = false;
-    let wake: (() => void) | undefined;
-    const stop = () => {
-      stopping = true;
-      wake?.();
-    };
-    process.once("SIGTERM", stop);
-    process.once("SIGINT", stop);
-    log("ready", { loopMs: options.loopMs });
-    while (!stopping) {
+    const loop = startSweepLoop(async () => {
       try {
         await sweepOnce(store, options);
       } catch (error) {
         // A failed sweep leaves rows untouched (transactional); the next tick retries.
         log("sweep_failed", { error: safeErrorLabel(error) });
       }
-      await new Promise<void>((resolve) => {
-        wake = resolve;
-        setTimeout(resolve, options.loopMs ?? MIN_LOOP_MS).unref();
-      });
+    }, options.loopMs);
+    process.once("SIGTERM", loop.stop);
+    process.once("SIGINT", loop.stop);
+    log("ready", { loopMs: options.loopMs });
+    try {
+      await loop.done;
+    } finally {
+      process.removeListener("SIGTERM", loop.stop);
+      process.removeListener("SIGINT", loop.stop);
     }
     log("stopped", { ok: true });
   } finally {

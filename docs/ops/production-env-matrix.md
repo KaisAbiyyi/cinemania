@@ -36,7 +36,7 @@ Values are never written here, in issues, in PRs or in artifacts. Names only.
 | `SUPABASE_PG_DATABASE` | server-config | no (`postgres`) | `roomStore.ts` | |
 | `SUPABASE_PG_SSLMODE` | server-config | no | `roomStore.ts` | Strict TLS with the bundled Supabase root CA by default; `disable` is only honoured for loopback-style use. Never set `disable` in production. |
 | `CINEMATCH_PG_POOL_MAX` | server-config | no | `roomStore.ts` | 1–10. Defaults to 2 on the Supabase session pooler, 10 otherwise. |
-| `CINEMATCH_OUTBOX_SCHEMA` | server-config | no (`public`) | `roomStore.ts`, `scripts/realtime-worker.ts` | |
+| `CINEMATCH_OUTBOX_SCHEMA` | server-config | no (`public`) | `scripts/realtime-worker.ts` only | Leave unset. The app's `getRoomAuthorityStore()` and `npm run rooms:sweep` (writes and `--dry-run`) do not read it and use the connection's `search_path`; setting it on the worker alone would point the worker at a different `room_events` table than the app writes. |
 | `SUPABASE_URL` | server-config | yes (realtime) | `roomStore.ts` (fast path), `scripts/realtime-worker.ts` | Must be `https://<ref>.supabase.co`. Without it on app instances every mutation logs `Room notification dispatch failed` and only the worker delivers hints. |
 | `SUPABASE_SECRET_KEY` | server-secret | yes (realtime) | `roomStore.ts`, `scripts/realtime-worker.ts` | Private broadcast credential. Elevated. |
 | `SUPABASE_JWT_SECRET` | server-secret | yes (realtime) | `src/lib/server/auth/roomAuth.ts` | Signs the short-lived private-channel token returned by `/api/rooms/[roomId]/realtime-token`. |
