@@ -89,6 +89,31 @@ function extractSetCookie(res) {
     .join("; ");
 }
 
+function findLcpNodeSnippet(node) {
+  if (!node || typeof node !== "object") return null;
+  if (node.type === "node" && typeof node.snippet === "string" && node.snippet.length > 0) {
+    return node.snippet;
+  }
+  if (node.node && typeof node.node.snippet === "string" && node.node.snippet.length > 0) {
+    return node.node.snippet;
+  }
+  if (Array.isArray(node.items)) {
+    for (const child of node.items) {
+      const found = findLcpNodeSnippet(child);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function extractLcpElement(audits) {
+  for (const key of ["lcp-breakdown-insight", "largest-contentful-paint-element", "lcp-discovery-insight"]) {
+    const found = findLcpNodeSnippet(audits?.[key]?.details);
+    if (found) return found;
+  }
+  return null;
+}
+
 async function runLighthouse(url, chromePath, mode) {
   const tmpOut = path.join(os.tmpdir(), `lh-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
   const lhArgs = [
@@ -142,11 +167,7 @@ async function runLighthouse(url, chromePath, mode) {
     totalByteWeight: Math.round(audits["total-byte-weight"]?.numericValue ?? -1),
     bootupTimeMs: Math.round(audits["bootup-time"]?.numericValue ?? -1),
     unusedJsBytes: Math.round(audits["unused-javascript"]?.details?.overallSavingsBytes ?? 0),
-    lcpElement:
-      audits["lcp-breakdown-insight"]?.details?.items?.find((item) => item?.type === "node")?.snippet ??
-      audits["largest-contentful-paint-element"]?.details?.items?.[0]?.items?.[0]?.node?.snippet ??
-      audits["largest-contentful-paint-element"]?.details?.items?.[0]?.node?.snippet ??
-      null,
+    lcpElement: extractLcpElement(audits),
   };
 }
 
@@ -283,7 +304,7 @@ async function run100x5Load(origin) {
   let matchedRooms = 0;
   let inFlight = 0;
   let peakConcurrency = 0;
-  const eventSampleTimestamps = [];
+  const eventSamplesByOp = { create: [], join: [], start: [], vote: [] };
 
   async function timedFetch(url, init, bucket, roomIdx) {
     totalRequests++;
@@ -301,8 +322,8 @@ async function run100x5Load(origin) {
       }
       latencies[bucket].push(ms);
       latencies.allEvents.push(ms);
-      if (eventSampleTimestamps.length < 30) {
-        eventSampleTimestamps.push({
+      if (eventSamplesByOp[bucket] && eventSamplesByOp[bucket].length < 10) {
+        eventSamplesByOp[bucket].push({
           roomIdx,
           op: bucket,
           at: ts,
@@ -424,7 +445,12 @@ async function run100x5Load(origin) {
       vote: summarizeMs(latencies.vote),
       allStateEvents: summarizeMs(latencies.allEvents),
     },
-    sampleEventTimestamps: eventSampleTimestamps,
+    sampleEventTimestamps: [
+      ...eventSamplesByOp.create,
+      ...eventSamplesByOp.join,
+      ...eventSamplesByOp.start,
+      ...eventSamplesByOp.vote,
+    ],
   };
 }
 
@@ -509,7 +535,8 @@ async function main() {
       });
       webVitals.roomLobby = await measureWebVitalsAndTransfer(browser, origin, roomUrl, {
         cookieHeader: hostCookie,
-        waitSelector: "h1, [data-testid='cm-room-lobby']",
+        waitSelector: "[data-testid='cm-lobby']",
+        clickSelector: "[data-testid='cm-connection-banner'] button",
       });
     } finally {
       await browser.close();
@@ -525,11 +552,95 @@ async function main() {
         const warm = [];
         for (let i = 0; i < 3; i++) cold.push(await runLighthouse(targetUrl, chromePath, "cold"));
         for (let i = 0; i < 3; i++) warm.push(await runLighthouse(targetUrl, chromePath, "warm"));
-        lighthouse[name] = { url: targetUrl, cold, warm };
+        lighthouse[name] = {
+          url: targetUrl,
+          warmCacheMode:
+            "warm-server-with-lighthouse-disable-storage-reset (fresh Chrome profile per CLI invocation; true warm browser HTTP cache is measured in webVitals.warm)",
+          cold,
+          warm,
+        };
       }
     }
 
     const load100x5 = await run100x5Load(origin);
+
+    function median(values) {
+      if (!values.length) return Number.NaN;
+      const s = [...values].sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 === 1 ? s[mid] : Number(((s[mid - 1] + s[mid]) / 2).toFixed(4));
+    }
+
+    // Fail-closed CINE-027 budget evaluation using 6-run medians (per Lighthouse lab best practice)
+    // while recording raw min/max alongside every run.
+    const budgetThresholds = {
+      minLighthousePerformance: 90,
+      maxLcpMs: 2500,
+      maxCls: 0.1,
+      maxInpMs: 200,
+      minLoadRooms: 100,
+      minLoadGuestsPerRoom: 5,
+      maxStateEventP95Ms: 2000,
+      maxErrorRatePct: 1,
+    };
+    const budgetViolations = [];
+    const budgetSummary = {};
+    if (!opts.skipLighthouse) {
+      for (const [key, routePath] of [
+        ["discovery", "/"],
+        ["roomEntry", "/cinematch/room"],
+      ]) {
+        const lhRuns = [...(lighthouse[key]?.cold ?? []), ...(lighthouse[key]?.warm ?? [])];
+        const wvRuns = [...(webVitals[key]?.cold ?? []), ...(webVitals[key]?.warm ?? [])];
+        if (lhRuns.length !== 6 || lhRuns.some((r) => !r.ok)) {
+          budgetViolations.push(`${routePath}: incomplete or failed Lighthouse runs`);
+          continue;
+        }
+        const medPerf = median(lhRuns.map((r) => r.performanceScore));
+        const medLcp = median(lhRuns.map((r) => r.lcpMs));
+        const medCls = median(lhRuns.map((r) => r.cls));
+        const maxInp = wvRuns.length ? Math.max(...wvRuns.map((r) => r.inpMs)) : Number.NaN;
+        budgetSummary[routePath] = {
+          medianPerformance: medPerf,
+          minPerformance: Math.min(...lhRuns.map((r) => r.performanceScore)),
+          medianLcpMs: medLcp,
+          maxLcpMs: Math.max(...lhRuns.map((r) => r.lcpMs)),
+          medianCls: medCls,
+          maxCls: Math.max(...lhRuns.map((r) => r.cls)),
+          maxInpMs: maxInp,
+        };
+        if (!Number.isFinite(medPerf) || medPerf < budgetThresholds.minLighthousePerformance) {
+          budgetViolations.push(`${routePath}: medianPerformance ${medPerf} < ${budgetThresholds.minLighthousePerformance}`);
+        }
+        if (!Number.isFinite(medLcp) || medLcp > budgetThresholds.maxLcpMs) {
+          budgetViolations.push(`${routePath}: medianLcpMs ${medLcp} > ${budgetThresholds.maxLcpMs}`);
+        }
+        if (!Number.isFinite(medCls) || medCls > budgetThresholds.maxCls) {
+          budgetViolations.push(`${routePath}: medianCls ${medCls} > ${budgetThresholds.maxCls}`);
+        }
+        if (!Number.isFinite(maxInp) || maxInp > budgetThresholds.maxInpMs) {
+          budgetViolations.push(`${routePath}: maxInpMs ${maxInp} > ${budgetThresholds.maxInpMs}`);
+        }
+      }
+    }
+    if (load100x5.rooms < budgetThresholds.minLoadRooms) {
+      budgetViolations.push(`load.rooms ${load100x5.rooms} < ${budgetThresholds.minLoadRooms}`);
+    }
+    if (load100x5.guestsPerRoom < budgetThresholds.minLoadGuestsPerRoom) {
+      budgetViolations.push(`load.guestsPerRoom ${load100x5.guestsPerRoom} < ${budgetThresholds.minLoadGuestsPerRoom}`);
+    }
+    if (load100x5.latencyMs.allStateEvents.p95 > budgetThresholds.maxStateEventP95Ms) {
+      budgetViolations.push(`load.p95 ${load100x5.latencyMs.allStateEvents.p95} > ${budgetThresholds.maxStateEventP95Ms}`);
+    }
+    if (load100x5.errorRatePct > budgetThresholds.maxErrorRatePct) {
+      budgetViolations.push(`load.errorRatePct ${load100x5.errorRatePct} > ${budgetThresholds.maxErrorRatePct}`);
+    }
+    const budgetEvaluation = {
+      status: !opts.skipLighthouse && budgetViolations.length === 0 ? "PASS" : "FAIL",
+      thresholds: budgetThresholds,
+      routes: budgetSummary,
+      violations: opts.skipLighthouse ? ["Lighthouse skipped"] : budgetViolations,
+    };
 
     const output = {
       label: opts.label,
@@ -548,6 +659,7 @@ async function main() {
       webVitals,
       lighthouse,
       load100x5,
+      budgetEvaluation,
       observabilitySampleLines: obsLines.slice(0, 20),
     };
 

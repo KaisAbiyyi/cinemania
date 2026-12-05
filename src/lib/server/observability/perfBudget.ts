@@ -10,6 +10,8 @@ export interface PerformanceBudgetThresholds {
   maxLcpMs: number;
   maxCls: number;
   maxInpMs: number;
+  minLoadRooms: number;
+  minLoadGuestsPerRoom: number;
   maxStateEventP95Ms: number;
   maxErrorRatePct: number;
 }
@@ -19,6 +21,8 @@ export const CINE027_BUDGET_THRESHOLDS: Readonly<PerformanceBudgetThresholds> = 
   maxLcpMs: 2500,
   maxCls: 0.1,
   maxInpMs: 200,
+  minLoadRooms: 100,
+  minLoadGuestsPerRoom: 5,
   maxStateEventP95Ms: 2000,
   maxErrorRatePct: 1,
 });
@@ -90,6 +94,9 @@ function resolveThresholds(
     maxLcpMs: overrides?.maxLcpMs ?? CINE027_BUDGET_THRESHOLDS.maxLcpMs,
     maxCls: overrides?.maxCls ?? CINE027_BUDGET_THRESHOLDS.maxCls,
     maxInpMs: overrides?.maxInpMs ?? CINE027_BUDGET_THRESHOLDS.maxInpMs,
+    minLoadRooms: overrides?.minLoadRooms ?? CINE027_BUDGET_THRESHOLDS.minLoadRooms,
+    minLoadGuestsPerRoom:
+      overrides?.minLoadGuestsPerRoom ?? CINE027_BUDGET_THRESHOLDS.minLoadGuestsPerRoom,
     maxStateEventP95Ms:
       overrides?.maxStateEventP95Ms ?? CINE027_BUDGET_THRESHOLDS.maxStateEventP95Ms,
     maxErrorRatePct: overrides?.maxErrorRatePct ?? CINE027_BUDGET_THRESHOLDS.maxErrorRatePct,
@@ -122,6 +129,20 @@ function resolveThresholds(
       code: "INVALID_INPUT",
       metric: "thresholds.maxInpMs",
       message: "Threshold maxInpMs must be a finite non-negative number.",
+    });
+  }
+  if (!isPositiveInteger(merged.minLoadRooms)) {
+    violations.push({
+      code: "INVALID_INPUT",
+      metric: "thresholds.minLoadRooms",
+      message: "Threshold minLoadRooms must be a positive integer.",
+    });
+  }
+  if (!isPositiveInteger(merged.minLoadGuestsPerRoom)) {
+    violations.push({
+      code: "INVALID_INPUT",
+      metric: "thresholds.minLoadGuestsPerRoom",
+      message: "Threshold minLoadGuestsPerRoom must be a positive integer.",
     });
   }
   if (!isFiniteNonNegativeNumber(merged.maxStateEventP95Ms)) {
@@ -329,18 +350,63 @@ export function evaluatePerformanceBudget(
     });
   } else {
     if (!isPositiveInteger(rawLoad.rooms)) {
+      checks.push({
+        metric: "load.rooms",
+        actual: null,
+        limit: `>= ${thresholds.minLoadRooms}`,
+        pass: false,
+        reason: "Invalid or missing positive integer",
+      });
       violations.push({
         code: "INVALID_INPUT",
         metric: "load.rooms",
         message: "load.rooms must be a positive integer.",
       });
+    } else {
+      const pass = rawLoad.rooms >= thresholds.minLoadRooms;
+      checks.push({
+        metric: "load.rooms",
+        actual: rawLoad.rooms,
+        limit: `>= ${thresholds.minLoadRooms}`,
+        pass,
+      });
+      if (!pass) {
+        violations.push({
+          code: "THRESHOLD_EXCEEDED",
+          metric: "load.rooms",
+          message: `Synthetic load rooms ${rawLoad.rooms} < ${thresholds.minLoadRooms}.`,
+        });
+      }
     }
+
     if (!isPositiveInteger(rawLoad.guestsPerRoom)) {
+      checks.push({
+        metric: "load.guestsPerRoom",
+        actual: null,
+        limit: `>= ${thresholds.minLoadGuestsPerRoom}`,
+        pass: false,
+        reason: "Invalid or missing positive integer",
+      });
       violations.push({
         code: "INVALID_INPUT",
         metric: "load.guestsPerRoom",
         message: "load.guestsPerRoom must be a positive integer.",
       });
+    } else {
+      const pass = rawLoad.guestsPerRoom >= thresholds.minLoadGuestsPerRoom;
+      checks.push({
+        metric: "load.guestsPerRoom",
+        actual: rawLoad.guestsPerRoom,
+        limit: `>= ${thresholds.minLoadGuestsPerRoom}`,
+        pass,
+      });
+      if (!pass) {
+        violations.push({
+          code: "THRESHOLD_EXCEEDED",
+          metric: "load.guestsPerRoom",
+          message: `Synthetic load guestsPerRoom ${rawLoad.guestsPerRoom} < ${thresholds.minLoadGuestsPerRoom}.`,
+        });
+      }
     }
 
     const p95 = rawLoad.stateEventP95Ms;

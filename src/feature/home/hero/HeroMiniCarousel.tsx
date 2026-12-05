@@ -4,13 +4,26 @@ import { Carousel, CarouselContent, CarouselItem } from "@/components/ui/carouse
 import HeroMiniCarouselImage from "./HeroMiniCarouselImage";
 import { useHeroCarousel } from '../hooks/HeroCarouselProvider';
 
+const DEFAULT_TMDB_POSTER_BASE = "https://image.tmdb.org/t/p";
+
 interface HeroMiniCarouselProps {
-    media: { id: number; poster_path: string }[];
+    media: { id: number; poster_path?: string | null; backdrop_path?: string | null }[];
+}
+
+export function resolveMiniCarouselPosterUrl(
+    posterPath?: string | null,
+    baseUrl: string = process.env.NEXT_PUBLIC_TMDB_POSTER_URL || DEFAULT_TMDB_POSTER_BASE
+): string {
+    if (typeof posterPath !== "string" || posterPath.trim().length === 0) {
+        return "/placeholder.jpg";
+    }
+    const trimmed = posterPath.trim();
+    const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    return `${baseUrl}/w185${normalizedPath}`;
 }
 
 const HeroMiniCarousel: FC<HeroMiniCarouselProps> = ({ media }) => {
     const { activeIndex, setApi, handleItemClick, } = useHeroCarousel();
-    const imgUrl = process.env.NEXT_PUBLIC_TMDB_POSTER_URL;
     const plugins = useMemo(() => [Autoplay({ delay: 10000, stopOnInteraction: true })], []);
 
     return (
@@ -34,7 +47,7 @@ const HeroMiniCarousel: FC<HeroMiniCarouselProps> = ({ media }) => {
                                     ? "transition-none outline-offset-2 outline-2 outline-primary"
                                     : ""
                                 }`}
-                            src={`${imgUrl}/w185${item.poster_path.startsWith("/") ? item.poster_path : `/${item.poster_path}`}`}
+                            src={resolveMiniCarouselPosterUrl(item.poster_path)}
                         />
                     </CarouselItem>
                 ))}

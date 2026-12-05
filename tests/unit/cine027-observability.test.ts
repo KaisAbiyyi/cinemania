@@ -10,6 +10,8 @@ import {
   CINE027_BUDGET_THRESHOLDS,
   evaluatePerformanceBudget,
 } from "@/lib/server/observability/perfBudget";
+import { resolveHeroBackdropUrl } from "@/feature/home/hero/HeroBackground";
+import { resolveMiniCarouselPosterUrl } from "@/feature/home/hero/HeroMiniCarousel";
 
 const ORIGINAL_OBS_ENV = process.env.CINEMATCH_ROOM_OBSERVABILITY;
 
@@ -190,24 +192,24 @@ describe("CINE-027 Fail-Closed Performance Budget Evaluator", () => {
     expect(result.status).toBe("PASS");
     expect(result.violations).toEqual([]);
     expect(result.thresholds).toEqual(CINE027_BUDGET_THRESHOLDS);
-    expect(result.checks.length).toBe(10);
+    expect(result.checks.length).toBe(12);
   });
 
-  it("fails when any route or load metric exceeds a threshold", () => {
+  it("fails when any route or load metric exceeds a threshold (including < 100 rooms or < 5 guests)", () => {
     const result = evaluatePerformanceBudget({
       routes: [
         { route: "/", lighthousePerformance: 89, lcpMs: 2600, cls: 0.15, inpMs: 250 },
       ],
       load: {
-        rooms: 100,
-        guestsPerRoom: 5,
+        rooms: 50,
+        guestsPerRoom: 2,
         stateEventP95Ms: 2100,
         errorRatePct: 1.2,
       },
     });
     expect(result.pass).toBe(false);
     expect(result.status).toBe("FAIL");
-    expect(result.violations.filter((v) => v.code === "THRESHOLD_EXCEEDED").length).toBe(6);
+    expect(result.violations.filter((v) => v.code === "THRESHOLD_EXCEEDED").length).toBe(8);
   });
 
   it("fails closed on null, missing fields, NaN, Infinity, negative, or stringified numbers", () => {
@@ -251,5 +253,28 @@ describe("CINE-027 Fail-Closed Performance Budget Evaluator", () => {
     });
     expect(poisonedLoad.pass).toBe(false);
     expect(poisonedLoad.violations.filter((v) => v.code === "INVALID_INPUT").length).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("CINE-027 Hero Media URL Null-Safety", () => {
+  const base = "https://image.tmdb.org/t/p";
+
+  it("falls back safely to /placeholder.jpg when backdrop_path/poster_path is null, undefined, or empty", () => {
+    expect(resolveHeroBackdropUrl(undefined, base)).toBe("/placeholder.jpg");
+    expect(resolveHeroBackdropUrl(null, base)).toBe("/placeholder.jpg");
+    expect(resolveHeroBackdropUrl({ backdrop_path: null, poster_path: null }, base)).toBe("/placeholder.jpg");
+    expect(resolveHeroBackdropUrl({ backdrop_path: "   ", poster_path: "" }, base)).toBe("/placeholder.jpg");
+    expect(resolveHeroBackdropUrl({ backdrop_path: null, poster_path: "/fallback.jpg" }, base)).toBe(
+      `${base}/w1280/fallback.jpg`
+    );
+    expect(resolveHeroBackdropUrl({ backdrop_path: "no-slash.jpg" }, base)).toBe(`${base}/w1280/no-slash.jpg`);
+    expect(resolveHeroBackdropUrl({ backdrop_path: "/valid.jpg" }, base)).toBe(`${base}/w1280/valid.jpg`);
+
+    expect(resolveMiniCarouselPosterUrl(undefined, base)).toBe("/placeholder.jpg");
+    expect(resolveMiniCarouselPosterUrl(null, base)).toBe("/placeholder.jpg");
+    expect(resolveMiniCarouselPosterUrl("", base)).toBe("/placeholder.jpg");
+    expect(resolveMiniCarouselPosterUrl("  ", base)).toBe("/placeholder.jpg");
+    expect(resolveMiniCarouselPosterUrl("poster.jpg", base)).toBe(`${base}/w185/poster.jpg`);
+    expect(resolveMiniCarouselPosterUrl("/poster.jpg", base)).toBe(`${base}/w185/poster.jpg`);
   });
 });

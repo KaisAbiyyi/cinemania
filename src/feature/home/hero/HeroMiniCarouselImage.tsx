@@ -19,7 +19,6 @@ const HeroMiniCarouselImage: FC<HeroMiniCarouselImageProps> = ({
             alt={alt}
             width={80}
             height={120}
-            sizes="80px"
             loading="lazy"
             className={cn(
                 "rounded-md h-10 md:h-fit md:w-fit w-full object-cover",
