@@ -156,6 +156,47 @@ jobs:
       - name: Verify zero server secrets in client bundle (Hard Gate)
         run: npm run test:bundle-secrets
 
+  cine028-ops-rehearsal:
+    name: CINE-028 Ops Rehearsal (migrations, two-instance, outage, cleanup)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      - name: Install dependencies (reproducible clean)
+        run: npm ci
+
+      - name: Locate PostgreSQL server binaries (preinstalled on the runner, service not started)
+        run: |
+          PG_BIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)"
+          test -x "$PG_BIN/initdb"
+          echo "CINE028_PG_BIN=$PG_BIN" >> "$GITHUB_ENV"
+          "$PG_BIN/postgres" --version
+
+      - name: Fresh migration 001-006, RLS/role checks, rollback 006-001, re-apply
+        run: npm run test:cine028:migrations -- --out cine028-artifacts/migration-rehearsal.json
+
+      - name: Build Next.js application (production)
+        run: npm run build
+
+      - name: Two-instance 2-5 player state, provider outage, expired room cleanup, OBS privacy
+        run: npm run test:cine028:rehearsal -- --out cine028-artifacts/runtime-rehearsal.json
+
+      - name: Upload CINE-028 rehearsal reports (non-PII)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cine028-ops-rehearsal
+          path: cine028-artifacts/
+          retention-days: 14
+
   e2e-tests:
     name: Playwright E2E Tests
     runs-on: ubuntu-latest

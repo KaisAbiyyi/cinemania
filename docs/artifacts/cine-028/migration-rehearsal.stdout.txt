@@ -1,0 +1,19 @@
+{
+  "verdict": "PASS",
+  "postgres": "18.0",
+  "forwardSchemaSha256": "8921c871807334949d7a47180bf214502b9e1f591a8d6275fabd44fce014ba41",
+  "reapplyIdenticalSchema": true,
+  "behaviour": {
+    "anonRoomsDenied": true,
+    "anonPrivateDenied": true,
+    "authenticatedPrivateDenied": true,
+    "authenticatedSelfOnlyParticipants": true,
+    "authenticatedWriteDenied": true,
+    "authenticatedWithoutClaimsSeesNothing": true,
+    "ungrantedRunnerRoleDenied": true,
+    "retentionBlocksLiveDelete": true,
+    "retentionAllowsExpiredDelete": true,
+    "cascadeRemovedParticipants": true
+  },
+  "disposableClusterRemoved": true
+}

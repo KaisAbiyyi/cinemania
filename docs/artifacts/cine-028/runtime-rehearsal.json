@@ -1,0 +1,297 @@
+{
+  "task": "CINE-028",
+  "check": "runtime-rehearsal",
+  "startedAt": "2026-12-05T12:33:19.221Z",
+  "node": "v24.22.3",
+  "nextBuildId": "lZ2HBVCzfDDuapyKghSTY",
+  "postgres": "18.0",
+  "topology": {
+    "appInstances": 2,
+    "appNodeEnv": "production",
+    "sharedDatabase": true,
+    "worker": "scripts/realtime-worker.ts",
+    "provider": "local stub (loopback)"
+  },
+  "twoInstance": {
+    "verdict": "PASS",
+    "rooms": [
+      {
+        "size": 2,
+        "label": "Synthetic 2p",
+        "cookieAttributes": [
+          "expires",
+          "httponly",
+          "max-age",
+          "path",
+          "samesite"
+        ],
+        "crossInstanceSessionReads": 2,
+        "rejoinKeptIdentity": true,
+        "idempotentReplayAcrossInstances": true,
+        "replayVersions": 6,
+        "finalVersion": 6,
+        "status": "MATCHED",
+        "outboxAfterPlay": {
+          "pending": 5,
+          "dispatched": 1,
+          "poison": 0,
+          "maxRetry": 0
+        },
+        "hintsDelivered": 6,
+        "outboxAfterDrain": {
+          "pending": 0,
+          "dispatched": 6,
+          "poison": 0,
+          "maxRetry": 0
+        }
+      },
+      {
+        "size": 3,
+        "label": "Synthetic 3p",
+        "cookieAttributes": [
+          "expires",
+          "httponly",
+          "max-age",
+          "path",
+          "samesite"
+        ],
+        "crossInstanceSessionReads": 3,
+        "rejoinKeptIdentity": true,
+        "idempotentReplayAcrossInstances": true,
+        "replayVersions": 8,
+        "finalVersion": 8,
+        "status": "MATCHED",
+        "outboxAfterPlay": {
+          "pending": 5,
+          "dispatched": 3,
+          "poison": 0,
+          "maxRetry": 0
+        },
+        "hintsDelivered": 8,
+        "outboxAfterDrain": {
+          "pending": 0,
+          "dispatched": 8,
+          "poison": 0,
+          "maxRetry": 0
+        }
+      },
+      {
+        "size": 4,
+        "label": "Synthetic 4p",
+        "cookieAttributes": [
+          "expires",
+          "httponly",
+          "max-age",
+          "path",
+          "samesite"
+        ],
+        "crossInstanceSessionReads": 4,
+        "rejoinKeptIdentity": true,
+        "idempotentReplayAcrossInstances": true,
+        "replayVersions": 10,
+        "finalVersion": 10,
+        "status": "MATCHED",
+        "outboxAfterPlay": {
+          "pending": 7,
+          "dispatched": 3,
+          "poison": 0,
+          "maxRetry": 0
+        },
+        "hintsDelivered": 10,
+        "outboxAfterDrain": {
+          "pending": 0,
+          "dispatched": 10,
+          "poison": 0,
+          "maxRetry": 0
+        }
+      },
+      {
+        "size": 5,
+        "label": "Synthetic 5p",
+        "cookieAttributes": [
+          "expires",
+          "httponly",
+          "max-age",
+          "path",
+          "samesite"
+        ],
+        "crossInstanceSessionReads": 5,
+        "rejoinKeptIdentity": true,
+        "idempotentReplayAcrossInstances": true,
+        "replayVersions": 12,
+        "finalVersion": 12,
+        "status": "MATCHED",
+        "outboxAfterPlay": {
+          "pending": 9,
+          "dispatched": 3,
+          "poison": 0,
+          "maxRetry": 0
+        },
+        "hintsDelivered": 12,
+        "outboxAfterDrain": {
+          "pending": 0,
+          "dispatched": 12,
+          "poison": 0,
+          "maxRetry": 0
+        }
+      }
+    ],
+    "outboxAfterDrain": {
+      "pending": 0,
+      "poison": 0,
+      "oldestPendingSeconds": 0
+    },
+    "providerHintsReceived": 36
+  },
+  "providerOutage": {
+    "verdict": "PASS",
+    "room": {
+      "size": 3,
+      "label": "Synthetic outage",
+      "cookieAttributes": [
+        "expires",
+        "httponly",
+        "max-age",
+        "path",
+        "samesite"
+      ],
+      "crossInstanceSessionReads": 3,
+      "rejoinKeptIdentity": true,
+      "idempotentReplayAcrossInstances": true,
+      "replayVersions": 8,
+      "finalVersion": 8,
+      "status": "MATCHED",
+      "outboxAfterPlay": {
+        "pending": 8,
+        "dispatched": 0,
+        "poison": 0,
+        "maxRetry": 1
+      }
+    },
+    "outageMs": 3346,
+    "outboxDuringOutage": {
+      "pending": 8,
+      "dispatched": 0,
+      "poison": 0,
+      "maxRetry": 1
+    },
+    "outboxAfterRecovery": {
+      "pending": 0,
+      "dispatched": 8,
+      "poison": 0,
+      "maxRetry": 1
+    },
+    "recoveryMs": 3016,
+    "hintsDeliveredAfterRecovery": 8,
+    "actionableOutageLogSeen": true,
+    "mutationsDuringOutage": "all committed (HTTP 200) and both instances served identical MATCHED snapshots and replay versions"
+  },
+  "expiredCleanup": {
+    "verdict": "PASS",
+    "dryRun": {
+      "tag": "dry_run",
+      "expirable": 1,
+      "purgeable": 1,
+      "live": 7
+    },
+    "firstSweep": {
+      "tag": "sweep",
+      "graceChanged": 0,
+      "hostTransferred": 0,
+      "roundsCancelled": 0,
+      "expired": 1,
+      "purged": 2,
+      "ms": 98
+    },
+    "secondSweep": {
+      "tag": "sweep",
+      "graceChanged": 0,
+      "hostTransferred": 0,
+      "roundsCancelled": 0,
+      "expired": 0,
+      "purged": 0,
+      "ms": 76
+    },
+    "survivors": [
+      "recently-active room past expires_at"
+    ],
+    "cascadeOrphans": {
+      "participants": 0,
+      "events": 0
+    },
+    "liveRoomsBefore": 5,
+    "liveRoomsAfter": 5,
+    "invalidFlagExit": 1
+  },
+  "observability": {
+    "verdict": "PASS",
+    "records": 157,
+    "byOperation": {
+      "snapshot": {
+        "count": 93,
+        "ok": 86,
+        "client_error": 7,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 10.11
+      },
+      "create": {
+        "count": 5,
+        "ok": 5,
+        "client_error": 0,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 85.18
+      },
+      "join": {
+        "count": 17,
+        "ok": 17,
+        "client_error": 0,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 82.29
+      },
+      "start": {
+        "count": 10,
+        "ok": 5,
+        "client_error": 5,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 33.82
+      },
+      "vote": {
+        "count": 22,
+        "ok": 22,
+        "client_error": 0,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 44.16
+      },
+      "events": {
+        "count": 10,
+        "ok": 10,
+        "client_error": 0,
+        "server_error": 0,
+        "exception": 0,
+        "maxMs": 6.36
+      }
+    },
+    "piiLeaks": 0,
+    "fieldsSeen": [
+      "inFlight",
+      "ms",
+      "op",
+      "opInFlight",
+      "opPeakInFlight",
+      "outcome",
+      "peakInFlight",
+      "r",
+      "status"
+    ],
+    "capabilitySecretInLogs": false,
+    "serverErrors": 0
+  },
+  "verdict": "PASS",
+  "disposableClusterRemoved": true,
+  "finishedAt": "2026-12-05T12:33:47.431Z"
+}

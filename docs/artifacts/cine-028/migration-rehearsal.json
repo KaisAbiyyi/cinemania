@@ -1,0 +1,616 @@
+{
+  "task": "CINE-028",
+  "check": "fresh-migration-and-rollback-dry-run",
+  "startedAt": "2026-12-05T12:32:59.394Z",
+  "postgres": "18.0",
+  "migrations": [
+    {
+      "file": "001_create_room_schema.sql",
+      "sha256": "c1f914e15e8b97ac515b1edfc51c8cead353459ae73bb4cca120401271dc1e5c"
+    },
+    {
+      "file": "002_guest_capability_sessions.sql",
+      "sha256": "be706d7009002d1173300cc9f35374134c4f38fcd85ea04df60c45f2e3bb9ba4"
+    },
+    {
+      "file": "003_round_roster_freeze.sql",
+      "sha256": "d8bbb9b729877f56e26c25b9984d55d27d14f6435971d778db262d7cdde14410"
+    },
+    {
+      "file": "004_vote_operation_idempotency.sql",
+      "sha256": "a5bee646093627a043fc140c402e905516a8e5990a9fffc1392b27775882471a"
+    },
+    {
+      "file": "005_realtime_authorization.sql",
+      "sha256": "03580c357581f5d3dae3a631317ed9c05d68f256f3dd29a532e807a01cacfbf9"
+    },
+    {
+      "file": "006_cinematch_security_hardening.sql",
+      "sha256": "962f3339e26b92f057c3d0a6822206542fffbaa88e9702c16db17a84aa59d71e"
+    }
+  ],
+  "downMigrations": [
+    {
+      "file": "006_down_cinematch_security_hardening.sql",
+      "sha256": "aacdfc83754a5c9564782782b7c30586e32b1f801fdd803f4cf2d3d6dca73133"
+    },
+    {
+      "file": "005_down_realtime_authorization.sql",
+      "sha256": "dfac275862013f4e15aa56c5a7cea3ba0d1be395386a425a0aacc940ad0cb8d8"
+    },
+    {
+      "file": "004_down_vote_operation_idempotency.sql",
+      "sha256": "737bd6c831e47636a963d631df0a291a51fd39792fe57edd9f106df74223b53c"
+    },
+    {
+      "file": "003_down_round_roster_freeze.sql",
+      "sha256": "e7521b4775cd6c2785e8a9d5fcd6c5902bd4f3e71434923a2324f6077604aa1b"
+    },
+    {
+      "file": "002_down_guest_capability_sessions.sql",
+      "sha256": "6c8497dc92d0d8764fabc4ee580e99c36a6cf466fdf44de2f499ee6e9c5bd58b"
+    },
+    {
+      "file": "001_down_room_schema.sql",
+      "sha256": "3140653493207702c8783dc98d509f8f5d29a7615b3d343d58250de6d2bb01fd"
+    }
+  ],
+  "forward": [
+    {
+      "file": "001_create_room_schema.sql",
+      "skipped": false
+    },
+    {
+      "file": "002_guest_capability_sessions.sql",
+      "skipped": false
+    },
+    {
+      "file": "003_round_roster_freeze.sql",
+      "skipped": false
+    },
+    {
+      "file": "004_vote_operation_idempotency.sql",
+      "skipped": false
+    },
+    {
+      "file": "005_realtime_authorization.sql",
+      "skipped": false
+    },
+    {
+      "file": "006_cinematch_security_hardening.sql",
+      "skipped": false
+    }
+  ],
+  "afterForward": {
+    "tables": [
+      "cinematch_private.room_request_limits:true",
+      "public.candidates:true",
+      "public.guest_capability_sessions:true",
+      "public.room_events:true",
+      "public.room_participants:true",
+      "public.rooms:true",
+      "public.round_participants:true",
+      "public.rounds:true",
+      "public.votes:true"
+    ],
+    "functions": [
+      "cinematch_private.is_current_user_room_participant",
+      "public.enforce_room_retention",
+      "public.get_room_by_code",
+      "public.prevent_vote_delete_except_room_purge",
+      "public.prevent_vote_mutation"
+    ],
+    "types": [
+      "participant_role",
+      "room_status",
+      "round_status",
+      "vote_type"
+    ],
+    "privateSchemaPresent": true,
+    "realtimePolicies": [
+      "cinematch_room_insert_fence",
+      "cinematch_room_select_allow",
+      "cinematch_room_select_fence"
+    ],
+    "publicPolicies": [
+      "candidates.candidates_read_policy",
+      "room_participants.participants_self_read_policy",
+      "rooms.rooms_participant_read_policy",
+      "round_participants.round_participants_self_read_policy",
+      "rounds.rounds_read_policy"
+    ],
+    "triggers": [
+      "rooms.trg_rooms_retention_delete",
+      "votes.trg_votes_immutable_delete",
+      "votes.trg_votes_immutable_update"
+    ],
+    "constraintCount": 101,
+    "constraints": [
+      "candidates:n:candidates_id_not_null",
+      "candidates:n:candidates_movie_id_not_null",
+      "candidates:p:candidates_pkey",
+      "candidates:n:candidates_position_not_null",
+      "candidates:f:candidates_room_id_fkey",
+      "candidates:n:candidates_room_id_not_null",
+      "candidates:n:candidates_round_id_not_null",
+      "candidates:n:candidates_title_not_null",
+      "candidates:c:chk_candidate_position",
+      "candidates:f:fk_candidates_round_room",
+      "candidates:u:uq_candidates_composite",
+      "candidates:u:uq_round_movie",
+      "candidates:u:uq_round_position",
+      "cinematch_private.room_request_limits:c:room_request_limits_bucket_key_check",
+      "cinematch_private.room_request_limits:n:room_request_limits_bucket_key_not_null",
+      "cinematch_private.room_request_limits:n:room_request_limits_expires_at_not_null",
+      "cinematch_private.room_request_limits:c:room_request_limits_hit_count_check",
+      "cinematch_private.room_request_limits:n:room_request_limits_hit_count_not_null",
+      "cinematch_private.room_request_limits:p:room_request_limits_pkey",
+      "guest_capability_sessions:n:guest_capability_sessions_expires_at_not_null",
+      "guest_capability_sessions:c:guest_capability_sessions_min_generation_check",
+      "guest_capability_sessions:n:guest_capability_sessions_min_generation_not_null",
+      "guest_capability_sessions:n:guest_capability_sessions_participant_id_not_null",
+      "guest_capability_sessions:p:guest_capability_sessions_pkey",
+      "guest_capability_sessions:n:guest_capability_sessions_room_id_not_null",
+      "guest_capability_sessions:f:guest_capability_sessions_room_id_participant_id_fkey",
+      "guest_capability_sessions:n:guest_capability_sessions_rotated_at_not_null",
+      "room_events:n:room_events_created_at_not_null",
+      "room_events:n:room_events_dispatched_not_null",
+      "room_events:n:room_events_event_type_not_null",
+      "room_events:n:room_events_id_not_null",
+      "room_events:n:room_events_payload_not_null",
+      "room_events:n:room_events_permanent_retry_count_not_null",
+      "room_events:p:room_events_pkey",
+      "room_events:n:room_events_poison_not_null",
+      "room_events:n:room_events_retry_count_not_null",
+      "room_events:n:room_events_retry_not_before_not_null",
+      "room_events:f:room_events_room_id_fkey",
+      "room_events:n:room_events_room_id_not_null",
+      "room_events:n:room_events_version_not_null",
+      "room_events:u:uq_room_event_version",
+      "room_participants:c:chk_display_name_not_empty",
+      "room_participants:n:room_participants_display_name_not_null",
+      "room_participants:n:room_participants_is_connected_not_null",
+      "room_participants:n:room_participants_joined_at_not_null",
+      "room_participants:n:room_participants_last_seen_at_not_null",
+      "room_participants:n:room_participants_participant_id_not_null",
+      "room_participants:p:room_participants_pkey",
+      "room_participants:n:room_participants_role_not_null",
+      "room_participants:f:room_participants_room_id_fkey",
+      "room_participants:n:room_participants_room_id_not_null",
+      "rooms:c:chk_participant_count",
+      "rooms:c:chk_room_code_len",
+      "rooms:c:chk_ttl_positive",
+      "rooms:f:fk_rooms_current_round",
+      "rooms:f:fk_rooms_host_participant",
+      "rooms:n:rooms_code_not_null",
+      "rooms:n:rooms_created_at_not_null",
+      "rooms:n:rooms_expires_at_not_null",
+      "rooms:n:rooms_id_not_null",
+      "rooms:n:rooms_inactivity_ttl_seconds_not_null",
+      "rooms:n:rooms_last_activity_at_not_null",
+      "rooms:n:rooms_participant_count_not_null",
+      "rooms:p:rooms_pkey",
+      "rooms:n:rooms_state_version_not_null",
+      "rooms:n:rooms_status_not_null",
+      "rooms:n:rooms_updated_at_not_null",
+      "rooms:u:uq_rooms_id_code",
+      "round_participants:f:fk_round_participants_participant",
+      "round_participants:f:fk_round_participants_round",
+      "round_participants:n:round_participants_frozen_at_not_null",
+      "round_participants:n:round_participants_frozen_role_not_null",
+      "round_participants:n:round_participants_joined_at_not_null",
+      "round_participants:n:round_participants_participant_id_not_null",
+      "round_participants:p:round_participants_pkey",
+      "round_participants:n:round_participants_room_id_not_null",
+      "round_participants:n:round_participants_round_id_not_null",
+      "rounds:c:chk_round_number_positive",
+      "rounds:n:rounds_id_not_null",
+      "rounds:p:rounds_pkey",
+      "rounds:f:rounds_room_id_fkey",
+      "rounds:n:rounds_room_id_not_null",
+      "rounds:n:rounds_round_number_not_null",
+      "rounds:n:rounds_started_at_not_null",
+      "rounds:n:rounds_status_not_null",
+      "rounds:u:uq_room_round_number",
+      "rounds:u:uq_rounds_composite",
+      "votes:c:chk_votes_operation_id_nonempty",
+      "votes:f:fk_votes_candidate",
+      "votes:f:fk_votes_participant",
+      "votes:u:uq_vote_candidate",
+      "votes:u:uq_vote_movie",
+      "votes:n:votes_candidate_id_not_null",
+      "votes:n:votes_created_at_not_null",
+      "votes:n:votes_id_not_null",
+      "votes:n:votes_movie_id_not_null",
+      "votes:n:votes_participant_id_not_null",
+      "votes:p:votes_pkey",
+      "votes:n:votes_room_id_not_null",
+      "votes:n:votes_round_id_not_null",
+      "votes:n:votes_vote_not_null"
+    ],
+    "history": [
+      "001:001_create_room_schema",
+      "002:002_guest_capability_sessions",
+      "003:003_round_roster_freeze",
+      "004:004_vote_operation_idempotency",
+      "005:005_realtime_authorization",
+      "006:006_cinematch_security_hardening"
+    ]
+  },
+  "forwardSchemaSha256": "8921c871807334949d7a47180bf214502b9e1f591a8d6275fabd44fce014ba41",
+  "grants": {
+    "rows": [
+      {
+        "role": "anon",
+        "table": "public.rooms",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.room_participants",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.rounds",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.candidates",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.votes",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.room_events",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.guest_capability_sessions",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "public.round_participants",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "anon",
+        "table": "cinematch_private.room_request_limits",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.rooms",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.room_participants",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.rounds",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.candidates",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.votes",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.room_events",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.guest_capability_sessions",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "public.round_participants",
+        "select": true,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "authenticated",
+        "table": "cinematch_private.room_request_limits",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "service_role",
+        "table": "public.rooms",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.room_participants",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.rounds",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.candidates",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.votes",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.room_events",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.guest_capability_sessions",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "public.round_participants",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "service_role",
+        "table": "cinematch_private.room_request_limits",
+        "select": true,
+        "insert": true,
+        "update": true,
+        "delete": true
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.rooms",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.room_participants",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.rounds",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.candidates",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.votes",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.room_events",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.guest_capability_sessions",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "public.round_participants",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      },
+      {
+        "role": "cine028_app",
+        "table": "cinematch_private.room_request_limits",
+        "select": false,
+        "insert": false,
+        "update": false,
+        "delete": false
+      }
+    ],
+    "schemaUsage": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true,
+      "cine028_app": false
+    }
+  },
+  "roleIsolation": {
+    "anonHasNoPrivilege": true,
+    "authenticatedReadOnly": true,
+    "authenticatedSelectTables": [
+      "public.rooms",
+      "public.room_participants",
+      "public.rounds",
+      "public.candidates",
+      "public.round_participants"
+    ],
+    "serviceRoleFullOnApplicationTables": true,
+    "ungrantedRunnerHasNoPrivilege": true,
+    "privateSchemaUsage": {
+      "anon": false,
+      "authenticated": false,
+      "service_role": true,
+      "cine028_app": false
+    }
+  },
+  "behaviour": {
+    "anonRoomsDenied": true,
+    "anonPrivateDenied": true,
+    "authenticatedPrivateDenied": true,
+    "authenticatedSelfOnlyParticipants": true,
+    "authenticatedWriteDenied": true,
+    "authenticatedWithoutClaimsSeesNothing": true,
+    "ungrantedRunnerRoleDenied": true,
+    "retentionBlocksLiveDelete": true,
+    "retentionAllowsExpiredDelete": true,
+    "cascadeRemovedParticipants": true
+  },
+  "replayWithoutLedgerFailsClosed": true,
+  "ledgerGuardSkipsAppliedMigrations": true,
+  "afterRollback": {
+    "tables": [],
+    "functions": [],
+    "types": [],
+    "privateSchemaPresent": false,
+    "realtimePolicies": [],
+    "publicPolicies": [],
+    "triggers": [],
+    "constraintCount": 0,
+    "constraints": [],
+    "history": []
+  },
+  "reapply": [
+    {
+      "file": "001_create_room_schema.sql",
+      "skipped": false
+    },
+    {
+      "file": "002_guest_capability_sessions.sql",
+      "skipped": false
+    },
+    {
+      "file": "003_round_roster_freeze.sql",
+      "skipped": false
+    },
+    {
+      "file": "004_vote_operation_idempotency.sql",
+      "skipped": false
+    },
+    {
+      "file": "005_realtime_authorization.sql",
+      "skipped": false
+    },
+    {
+      "file": "006_cinematch_security_hardening.sql",
+      "skipped": false
+    }
+  ],
+  "reapplySchemaSha256": "8921c871807334949d7a47180bf214502b9e1f591a8d6275fabd44fce014ba41",
+  "reapplyIdenticalSchema": true,
+  "reapplyEmptyData": true,
+  "verdict": "PASS",
+  "disposableClusterRemoved": true,
+  "finishedAt": "2026-12-05T12:33:19.088Z"
+}
