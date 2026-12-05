@@ -37,7 +37,6 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
         defaultOptions: {
           queries: {
             retry: false,
-            staleTime: 60_000,
             gcTime: 5 * 60_000,
             refetchOnWindowFocus: false,
           },

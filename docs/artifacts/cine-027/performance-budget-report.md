@@ -23,36 +23,36 @@
 
 | Route | Metric | CINE-027 Target | Before (`3e1de450`) | After | Verdict |
 |---|---|---:|---:|---:|---|
-| `/` (Discovery) | Performance Score (6 runs) | `>= 90` | `24, 44, 43 \| 26, 24, 67` (med `43`) | `99, 100, 100 \| 100, 99, 100` (med `100`, min `99`) | **PASS** |
-| `/` (Discovery) | LCP (ms) | `<= 2,500` | `950–5,921` (med `5,352`) | `903–905` (med `904`, max `905`) | **PASS** (see §5 lab caveat) |
+| `/` (Discovery) | Performance Score (6 runs) | `>= 90` | `24, 44, 43 \| 26, 24, 67` (med `43`) | `100, 100, 100 \| 100, 100, 96` (med `100`, min `96`) | **PASS** |
+| `/` (Discovery) | LCP (ms) | `<= 2,500` | `950–5,921` (med `5,352`) | `902–907` (med `904`, max `907`) | **PASS** (see §5 lab caveat) |
 | `/` (Discovery) | CLS | `<= 0.1` | `0.0167–0.3302` (med `0.3033`) | `0.0100` (all 6 runs) | **PASS** |
-| `/` (Discovery) | TBT (ms) | — | `592–10,529` (med `9,314`) | `76–99` (med `83`) | Improved (`-99.1%`) |
-| `/` (Discovery) | Bootup Time (ms) | — | med `5,127` | med `654` | Improved (`-87.2%`) |
-| `/cinematch/room` | Performance Score (6 runs) | `>= 90` | `54, 46, 49 \| 46, 49, 69` (med `49`) | `100, 100, 100 \| 99, 98, 99` (med `100`, min `98`) | **PASS** |
-| `/cinematch/room` | LCP (ms) | `<= 2,500` | `915–921` (med `919`) | `902–903` (med `903`, max `903`) | **PASS** |
+| `/` (Discovery) | TBT (ms) | — | `592–10,529` (med `9,314`) | `48–215` (med `81`) | Improved (`-99.1%`) |
+| `/` (Discovery) | Bootup Time (ms) | — | med `5,127` | med `655` | Improved (`-87.2%`) |
+| `/cinematch/room` | Performance Score (6 runs) | `>= 90` | `54, 46, 49 \| 46, 49, 69` (med `49`) | `99, 99, 99 \| 94, 98, 99` (med `99`, min `94`) | **PASS** |
+| `/cinematch/room` | LCP (ms) | `<= 2,500` | `915–921` (med `919`) | `902–905` (med `903`, max `905`) | **PASS** |
 | `/cinematch/room` | CLS | `<= 0.1` | `0.7618` (all 6 runs) | `0.0088` (all 6 runs) | **PASS** (`-98.8%`) |
-| `/cinematch/room` | TBT (ms) | — | `333–4,060` (med `1,877`) | `77–153` (med `117`) | Improved (`-93.8%`) |
-| `/cinematch/room` | Bootup Time (ms) | — | med `1,735` | med `395` | Improved (`-77.2%`) |
+| `/cinematch/room` | TBT (ms) | — | `333–4,060` (med `1,877`) | `97–296` (med `138`) | Improved (`-92.6%`) |
+| `/cinematch/room` | Bootup Time (ms) | — | med `1,735` | med `412` | Improved (`-76.3%`) |
 
 ### 2.2 Chromium Mobile Web Vitals, INP & Network (`3 cold + 3 warm`)
 
 | Route | Metric | CINE-027 Target | Before (`3e1de450`) | After | Verdict |
 |---|---|---:|---:|---:|---|
 | `/` (Discovery) | INP (max across 6 runs) | `<= 200 ms` | `56 ms` | `16 ms` | **PASS** |
-| `/` (Discovery) | TTFB (median) | — | `10 ms` | `3 ms` | Improved |
+| `/` (Discovery) | TTFB (median) | — | `10 ms` | `2 ms` | Improved |
 | `/` (Discovery) | Initial `/api/*` requests | — | `10` | `4` | Improved (`-60%`) |
 | `/cinematch/room` | INP (max across 6 runs) | `<= 200 ms` | `48 ms` | `16 ms` | **PASS** |
 | `/cinematch/room` | TTFB (median) | — | `8 ms` | `3 ms` | Improved |
 | `/cinematch/room/[roomId]` | CLS (max across 6 runs) | `<= 0.1` | `0.4657` | `0.0000` | **PASS** |
-| `/cinematch/room/[roomId]` | TTFB (median) | — | `143 ms` | `11 ms` | Improved |
+| `/cinematch/room/[roomId]` | TTFB (median) | — | `143 ms` | `16 ms` | Improved |
 
 ### 2.3 Client Bundle Inventory (`.next/static/chunks`)
 
 | Artifact | Before (`3e1de450`) | After | Delta |
 |---|---:|---:|---:|
 | JS chunks | `51` | `51` | `0` |
-| JS total raw bytes | `1,898,065 B` | `1,837,761 B` | `-60,304 B` (`-3.18%`) |
-| JS total gzip bytes | `582,944 B` | `566,330 B` | `-16,614 B` (`-2.85%`) |
+| JS total raw bytes | `1,898,065 B` | `1,837,747 B` | `-60,318 B` (`-3.18%`) |
+| JS total gzip bytes | `582,944 B` | `566,324 B` | `-16,620 B` (`-2.85%`) |
 | CSS chunks | `1` | `1` | `0` |
 | CSS total raw / gzip bytes | `98,237 B` / `17,254 B` | `98,398 B` / `17,234 B` | `+161 B` / `-20 B` |
 
@@ -62,17 +62,17 @@
 |---|---:|---:|---:|---|
 | Rooms reaching unanimous `MATCHED` | `100 / 100` | `100 / 100` | `100 / 100` | **PASS** |
 | Synthetic error rate | `<= 1%` | `0%` (`0 / 1,100`) | `0%` (`0 / 1,100`) | **PASS** |
-| All state-events `p95` | `<= 2,000 ms` | `1,111.85 ms` | `677.24 ms` (`-39.1%`) | **PASS** |
-| All state-events `p50` / `p99` | — | `722.05 ms` / `1,231.91 ms` | `474.90 ms` / `807.80 ms` | Improved |
-| `vote` `p95` | — | `1,088.41 ms` | `677.24 ms` (`-37.8%`) | Improved |
-| `start` `p95` | — | `1,182.77 ms` | `777.05 ms` (`-34.3%`) | Improved |
-| Total wall time (`100` rooms) | — | `15,358 ms` | `9,705 ms` (`-36.8%`) | Improved |
-| Peak in-flight requests | — | `86` | `80` | Measured |
+| All state-events `p95` | `<= 2,000 ms` | `1,111.85 ms` | `681.24 ms` (`-38.7%`) | **PASS** |
+| All state-events `p50` / `p99` | — | `722.05 ms` / `1,231.91 ms` | `421.73 ms` / `837.14 ms` | Improved |
+| `vote` `p95` | — | `1,088.41 ms` | `692.52 ms` (`-36.4%`) | Improved |
+| `start` `p95` | — | `1,182.77 ms` | `699.24 ms` (`-40.9%`) | Improved |
+| Total wall time (`100` rooms) | — | `15,358 ms` | `9,096 ms` (`-40.8%`) | Improved |
+| Peak in-flight requests | — | `86` | `90` | Measured |
 
 ## 3. Root Causes Addressed & Changes Made
 
 1. **Eliminated mobile hydration layout shift (`CLS 0.7618 → 0.0088` on `/cinematch/room`, `0.4657 → 0.0000` on `/cinematch/room/[roomId]`, `0.3033 → 0.0100` on `/`):**
-   - `src/components/layout/AppShell.tsx`: replaced JS `useIsMobile()` inline `left` calculation (which defaulted to desktop `256px` during SSR and snapped to `0px` on mobile hydration) with pure responsive Tailwind classes (`left-0 md:left-[var(--sidebar-width)]` / `md:left-[var(--sidebar-width-icon)]`), plus sane React Query defaults (`staleTime: 60s`, `gcTime: 5m`, `refetchOnWindowFocus: false`).
+   - `src/components/layout/AppShell.tsx`: replaced JS `useIsMobile()` inline `left` calculation (which defaulted to desktop `256px` during SSR and snapped to `0px` on mobile hydration) with pure responsive Tailwind classes (`left-0 md:left-[var(--sidebar-width)]` / `md:left-[var(--sidebar-width-icon)]`), plus React Query `gcTime: 5m` and `refetchOnWindowFocus: false` (preserving default `staleTime: 0` SWR revalidation on back/forward navigation).
    - `src/feature/home/hero/HeroSection.tsx`: kept `<HeroSearchBar />` anchored inside `<Card>` during loading so search bar height never shifts.
 2. **Eliminated `HeroSearchBar` SSR bailout (`/` LCP `3,492 ms → 903 ms`):**
    - `src/feature/home/hero/HeroSearchBar.tsx`: removed top-level `useSearchParams()` (which caused Next.js static prerender bailout at `<Suspense>`), synced optional `?q=` inside `useEffect`, and rendered the progressive `<form action="/search">` directly on SSR.
@@ -90,8 +90,8 @@
 ## 4. Non-PII Observability Sample (Captured from Production `next start`)
 
 ```text
-[CINEMATCH_ROOM_OBS] {"op":"create","status":201,"outcome":"ok","ms":42.02,"inFlight":0,"peakInFlight":1,"opInFlight":0,"opPeakInFlight":1,"r":"0be099fe"}
-[CINEMATCH_ROOM_OBS] {"op":"snapshot","status":200,"outcome":"ok","ms":2.81,"inFlight":0,"peakInFlight":1,"opInFlight":0,"opPeakInFlight":1,"r":"0be099fe"}
+[CINEMATCH_ROOM_OBS] {"op":"create","status":201,"outcome":"ok","ms":42.16,"inFlight":0,"peakInFlight":1,"opInFlight":0,"opPeakInFlight":1,"r":"4b38f2a6"}
+[CINEMATCH_ROOM_OBS] {"op":"snapshot","status":200,"outcome":"ok","ms":1.55,"inFlight":0,"peakInFlight":1,"opInFlight":0,"opPeakInFlight":1,"r":"4b38f2a6"}
 ```
 
 ## 5. Documented Exceptions, Lab Limitations & Scope Boundaries
