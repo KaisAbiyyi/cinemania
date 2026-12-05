@@ -4,29 +4,34 @@ import { handleGuestApiError, privateJsonResponse } from "@/lib/server/auth/gues
 import { getRoomAuthorityStore } from "@/lib/server/room/roomStore";
 import { parseJsonBodySafe, updateRoomFiltersWithSession } from "@/lib/server/room/roomSnapshot";
 import { notifyAfterCommit } from "@/lib/server/realtime/notifyAfterCommit";
+import { observeRoomOperation } from "@/lib/server/observability/roomMetrics";
 
 async function handleUpdateFilters(
   request: NextRequest,
   context: { params: Promise<{ roomId: string }> }
 ) {
-  try {
-    assertSameOriginCsrf(request);
-    const body = await parseJsonBodySafe(request);
-    const { roomId } = await context.params;
-    const store = getRoomAuthorityStore();
-    const result = await updateRoomFiltersWithSession(request, roomId, body, store);
-    await notifyAfterCommit(store, result.room.roomId);
+  return observeRoomOperation("filters", async (obs) => {
+    try {
+      assertSameOriginCsrf(request);
+      const body = await parseJsonBodySafe(request);
+      const { roomId } = await context.params;
+      obs.setRoomId(roomId);
+      const store = getRoomAuthorityStore();
+      const result = await updateRoomFiltersWithSession(request, roomId, body, store);
+      obs.setRoomId(result.room.roomId);
+      await notifyAfterCommit(store, result.room.roomId);
 
-    return privateJsonResponse(
-      {
-        room: result.room,
-        viewer: result.viewer,
-      },
-      200
-    );
-  } catch (err) {
-    return handleGuestApiError(err);
-  }
+      return privateJsonResponse(
+        {
+          room: result.room,
+          viewer: result.viewer,
+        },
+        200
+      );
+    } catch (err) {
+      return handleGuestApiError(err);
+    }
+  });
 }
 
 /**

@@ -3,14 +3,26 @@
 import { useGenres } from "@/feature/genre/hooks/useGenre";
 import { cn, getPosterImageUrl } from "@/lib/utils";
 import { Genre } from "@/types/genre";
-import { format } from "date-fns";
-import { enUS } from "date-fns/locale";
 import { Star } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { FC, HTMLAttributes } from "react";
 import { Badge } from "../../../components/ui/badge";
 import { CardDescription, CardHeader } from "../../../components/ui/card";
+
+const releaseDateFormatter = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+});
+
+function formatReleaseDate(releaseDate?: string): string {
+    if (!releaseDate) return "Unknown";
+    const parsed = new Date(releaseDate);
+    if (Number.isNaN(parsed.getTime())) return "Unknown";
+    return releaseDateFormatter.format(parsed);
+}
 
 interface MediaCardProps extends Omit<HTMLAttributes<HTMLDivElement>, "id"> {
     id: number;
@@ -37,13 +49,14 @@ const MediaCard: FC<MediaCardProps> = ({
     className,
     ...props
 }) => {
-    const { data: genresData, isPending } = useGenres(mediaType);
+    const needsGenres = layout === "vertical" && genre_ids.length > 0;
+    const { data: genresData, isPending } = useGenres(mediaType, { enabled: needsGenres });
 
-    const genres = genresData?.filter((genre: Genre) => genre_ids.includes(genre.id)) || [];
+    const genres = needsGenres
+        ? genresData?.filter((genre: Genre) => genre_ids.includes(genre.id)) || []
+        : [];
 
-
-    // Format tanggal menggunakan date-fns
-    const formattedDate = releaseDate ? format(new Date(releaseDate), "MMM d, yyyy", { locale: enUS }) : "Unknown";
+    const formattedDate = formatReleaseDate(releaseDate);
 
     return (
         <article
@@ -60,13 +73,13 @@ const MediaCard: FC<MediaCardProps> = ({
             <Image
                 src={`${getPosterImageUrl(posterPath)}`}
                 alt={title}
-                width={layout === "vertical" ? 500 : 160}
-                height={layout === "vertical" ? 720 : 240}
+                width={layout === "vertical" ? 160 : 208}
+                height={layout === "vertical" ? 240 : 320}
+                loading="lazy"
                 className={cn(
                     "object-cover",
                     layout === "horizontal" ? "w-full h-full" : "w-36 md:w-40"
                 )}
-                priority
             />
 
             {/* Overlay untuk vertical layout */}

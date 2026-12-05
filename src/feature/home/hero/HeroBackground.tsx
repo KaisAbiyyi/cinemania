@@ -1,31 +1,46 @@
 import Image from "next/image";
-import { FC, useState, useEffect } from "react";
+import { FC } from "react";
 import { useHeroCarousel } from "../hooks/HeroCarouselProvider";
 
+const DEFAULT_TMDB_POSTER_BASE = "https://image.tmdb.org/t/p";
+
 interface HeroBackgroundProps {
-    movies: { backdrop_path: string; title: string, name: string }[];
+    movies: {
+        backdrop_path?: string | null;
+        poster_path?: string | null;
+        title?: string;
+        name?: string;
+    }[];
+}
+
+export function resolveHeroBackdropUrl(
+    movie?: { backdrop_path?: string | null; poster_path?: string | null } | null,
+    baseUrl: string = process.env.NEXT_PUBLIC_TMDB_POSTER_URL || DEFAULT_TMDB_POSTER_BASE
+): string {
+    const rawPath = movie?.backdrop_path || movie?.poster_path;
+    if (typeof rawPath !== "string" || rawPath.trim().length === 0) {
+        return "/placeholder.jpg";
+    }
+    const trimmed = rawPath.trim();
+    const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+    return `${baseUrl}/w1280${normalizedPath}`;
 }
 
 const HeroBackground: FC<HeroBackgroundProps> = ({ movies }) => {
     const { activeIndex } = useHeroCarousel();
-    const imgUrl = process.env.NEXT_PUBLIC_TMDB_POSTER_URL;
-    const [loading, setLoading] = useState(true);
-
-    // Reset loading state saat active index berubah
-    useEffect(() => {
-        setLoading(true);
-    }, [activeIndex]);
+    const active = movies[activeIndex] ?? movies[0];
+    const src = resolveHeroBackdropUrl(active);
 
     return (
         <Image
-            src={`${imgUrl}/original/${movies[activeIndex].backdrop_path}`}
-            alt={movies[activeIndex].title ?? movies[activeIndex].name ?? "Media Background"}
-            width={1920} // Sesuaikan dengan lebar yang diinginkan
-            height={700} // Sama dengan h-[700px]
+            src={src}
+            alt={active?.title ?? active?.name ?? "Media Background"}
+            width={1280}
+            height={700}
+            sizes="100vw"
             priority
-            onLoadingComplete={() => setLoading(false)}
-            className={`h-[50vh] md:h-[700px] w-full object-cover transition-all duration-300 ${loading ? "blur-lg" : "blur-0"
-                }`}
+            fetchPriority="high"
+            className="h-[50vh] md:h-[700px] w-full object-cover"
         />
     );
 };

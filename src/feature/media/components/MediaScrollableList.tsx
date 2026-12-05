@@ -9,7 +9,7 @@ import {
     parseCalendarDateKey,
     resolveDiscoveryDatePresetFiltersForYmd,
 } from "@/lib/datePresets";
-import { FC, HTMLAttributes, useMemo, useSyncExternalStore } from "react";
+import { FC, HTMLAttributes, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { MediaQueryParams, useMedia } from "../hooks/useMedia";
 import { useLocalCalendarDay } from "../hooks/useLocalCalendarDay";
 import { dedupeByKey } from "../utils/mediaPagination";
@@ -31,6 +31,7 @@ interface MediaScrollableListProps extends HTMLAttributes<HTMLDivElement> {
     datePreset?: DiscoveryDatePreset;
     className?: string;
     showOnly?: number;
+    deferUntilVisible?: boolean;
 }
 
 const MediaScrollableList: FC<MediaScrollableListProps> = ({
@@ -43,6 +44,7 @@ const MediaScrollableList: FC<MediaScrollableListProps> = ({
     datePreset,
     className,
     showOnly,
+    deferUntilVisible = false,
     ...props
 }) => {
     const isHydrated = useSyncExternalStore(
@@ -50,9 +52,32 @@ const MediaScrollableList: FC<MediaScrollableListProps> = ({
         () => true,
         () => false
     );
-    const localCalendarDay = useLocalCalendarDay(Boolean(datePreset));
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const [visible, setVisible] = useState(!deferUntilVisible);
 
-    const isReady = !datePreset || (isHydrated && Boolean(localCalendarDay));
+    useEffect(() => {
+        if (!deferUntilVisible || visible) return;
+        const node = containerRef.current;
+        if (!node || typeof IntersectionObserver === "undefined") {
+            const id = window.setTimeout(() => setVisible(true), 0);
+            return () => window.clearTimeout(id);
+        }
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setVisible(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: "250px 0px" }
+        );
+        observer.observe(node);
+        return () => observer.disconnect();
+    }, [deferUntilVisible, visible]);
+
+    const localCalendarDay = useLocalCalendarDay(Boolean(datePreset) && visible);
+
+    const isReady = visible && (!datePreset || (isHydrated && Boolean(localCalendarDay)));
 
     const presetQueryParams = useMemo<Record<string, string>>(() => {
         if (!datePreset || !localCalendarDay) {
@@ -84,7 +109,7 @@ const MediaScrollableList: FC<MediaScrollableListProps> = ({
 
     if (!isReady || isLoading) {
         return (
-            <div role="status" aria-label={`Loading ${title || "media"}`}>
+            <div ref={containerRef} role="status" aria-label={`Loading ${title || "media"}`}>
                 <MediaScrollableListSkeleton className={className} title={title} redirectTo={redirectTo} orientation={orientation} />
                 <span className="sr-only">Loading {title || "media"}...</span>
             </div>

@@ -5,23 +5,21 @@ import Navbar from "@/components/layout/navbar/Navbar";
 import { AppSidebar } from "@/components/layout/Sidebar";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { SidebarProvider, useSidebar } from "@/components/ui/sidebar";
+import { cn } from "@/lib/utils";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactNode, useState } from "react";
 
 function MainContent({ children }: { children: ReactNode }) {
-  const { state, isMobile } = useSidebar();
-
-  const sidebarWidth =
-    state === "collapsed" ? "var(--sidebar-width-icon)" : "var(--sidebar-width)";
-
-  const mainStyle = isMobile
-    ? { left: 0, width: "100%" }
-    : { left: sidebarWidth, transition: "left 0.2s ease, width 0.2s ease" };
+  const { state } = useSidebar();
 
   return (
     <main
-      style={mainStyle}
-      className="absolute top-0 bottom-0 right-0 flex flex-col overflow-y-auto scrollbar-thin scrollbar-thumb-primary scrollbar-track-rounded-full scrollbar-thumb-rounded-full scrollbar-corner-rounded scrollbar-w-3 scrollbar-track-transparent"
+      className={cn(
+        "absolute top-0 bottom-0 right-0 left-0 flex flex-col overflow-y-auto scrollbar-thin scrollbar-thumb-primary scrollbar-track-rounded-full scrollbar-thumb-rounded-full scrollbar-corner-rounded scrollbar-w-3 scrollbar-track-transparent md:transition-[left] md:duration-200 md:ease-in-out",
+        state === "collapsed"
+          ? "md:left-[var(--sidebar-width-icon)]"
+          : "md:left-[var(--sidebar-width)]"
+      )}
     >
       <Navbar />
       <div className="flex flex-col gap-10 p-4 transition-all duration-100 ease-in md:p-6 lg:p-8 xl:p-10">
@@ -39,6 +37,8 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
         defaultOptions: {
           queries: {
             retry: false,
+            gcTime: 5 * 60_000,
+            refetchOnWindowFocus: false,
           },
         },
       })

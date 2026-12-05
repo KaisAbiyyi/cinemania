@@ -4,6 +4,7 @@ import { handleGuestApiError, privateJsonResponse } from "@/lib/server/auth/gues
 import { getRoomAuthorityStore } from "@/lib/server/room/roomStore";
 import { leaveRoomWithSession, parseJsonBodySafe } from "@/lib/server/room/roomSnapshot";
 import { notifyAfterCommit } from "@/lib/server/realtime/notifyAfterCommit";
+import { observeRoomOperation } from "@/lib/server/observability/roomMetrics";
 
 /**
  * POST /api/rooms/[roomId]/leave
@@ -14,28 +15,32 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ roomId: string }> }
 ) {
-  try {
-    assertSameOriginCsrf(request);
-    await parseJsonBodySafe(request);
-    const { roomId } = await context.params;
-    const store = getRoomAuthorityStore();
-    const result = await leaveRoomWithSession(request, roomId, store);
-    await notifyAfterCommit(store, result.roomId);
+  return observeRoomOperation("leave", async (obs) => {
+    try {
+      assertSameOriginCsrf(request);
+      await parseJsonBodySafe(request);
+      const { roomId } = await context.params;
+      obs.setRoomId(roomId);
+      const store = getRoomAuthorityStore();
+      const result = await leaveRoomWithSession(request, roomId, store);
+      obs.setRoomId(result.roomId);
+      await notifyAfterCommit(store, result.roomId);
 
-    return privateJsonResponse(
-      {
-        left: result.left,
-        roomClosed: result.roomClosed,
-        roomId: result.roomId,
-        status: result.status,
-        stateVersion: result.stateVersion,
-        participantCount: result.participantCount,
-        hostTransferred: result.hostTransferred,
-      },
-      200,
-      result.cookie
-    );
-  } catch (err) {
-    return handleGuestApiError(err);
-  }
+      return privateJsonResponse(
+        {
+          left: result.left,
+          roomClosed: result.roomClosed,
+          roomId: result.roomId,
+          status: result.status,
+          stateVersion: result.stateVersion,
+          participantCount: result.participantCount,
+          hostTransferred: result.hostTransferred,
+        },
+        200,
+        result.cookie
+      );
+    } catch (err) {
+      return handleGuestApiError(err);
+    }
+  });
 }

@@ -1,27 +1,23 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Search } from "lucide-react";
 
 export default function HeroSearchBar() {
     const router = useRouter();
-    const searchParams = useSearchParams();
     const [query, setQuery] = useState("");
-    const [mounted, setMounted] = useState(false);
 
-    // Prevent hydration mismatch
+    // Read ?q= on client mount without calling useSearchParams(), preventing SSR
+    // bailout on the statically prerendered discovery homepage.
     useEffect(() => {
-        setMounted(true);
-    }, []);
-
-    useEffect(() => {
-        if (mounted) {
-            setQuery(searchParams.get("q") || "");
+        const q = new URLSearchParams(window.location.search).get("q");
+        if (q) {
+            setQuery(q);
         }
-    }, [searchParams, mounted]);
+    }, []);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -30,31 +26,11 @@ export default function HeroSearchBar() {
         }
     };
 
-    // Show loading state during hydration
-    if (!mounted) {
-        return (
-            <form
-                role="search"
-                className="flex gap-2 p-4 bg-indigo-950"
-                aria-label="Search movies, TV shows, or people"
-            >
-                <Input
-                    type="search"
-                    placeholder="Search for a movie, TV show, or person..."
-                    className="dark:bg-slate-950 bg-background text-indigo-950 dark:text-indigo-100 dark:placeholder:text-indigo-300"
-                    aria-label="Search input"
-                    disabled
-                />
-                <Button type="submit" size="icon" aria-label="Search" disabled>
-                    <Search />
-                </Button>
-            </form>
-        );
-    }
-
     return (
         <form
             role="search"
+            action="/search"
+            method="GET"
             onSubmit={handleSubmit}
             className="flex gap-2 p-4 bg-indigo-950"
             aria-label="Search movies, TV shows, or people"

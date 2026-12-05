@@ -205,6 +205,7 @@ export class PostgresRoomRepository {
   private readonly schema?: string;
   private readonly enforceMigrationAuthority: boolean;
   private readonly clock: SyntheticClock;
+  private authoritySchemaVerified = false;
 
   constructor(db: Queryable, options?: PostgresRepositoryOptions) {
     this.db = db;
@@ -1077,21 +1078,31 @@ export class PostgresRoomRepository {
       [roundId, roomId, roundNumber, nowIso]
     );
 
-    for (const member of connectedParticipants) {
+    if (connectedParticipants.length > 0) {
+      const rpValues: string[] = [];
+      const rpParams: unknown[] = [];
+      for (const member of connectedParticipants) {
+        const base = rpParams.length;
+        rpValues.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6})`);
+        rpParams.push(roomId, roundId, member.participant_id, member.role, member.joined_at, nowIso);
+      }
       await client.query(
         `INSERT INTO round_participants (room_id, round_id, participant_id, frozen_role, joined_at, frozen_at)
-         VALUES ($1, $2, $3, $4, $5, $6);`,
-        [roomId, roundId, member.participant_id, member.role, member.joined_at, nowIso]
+         VALUES ${rpValues.join(", ")};`,
+        rpParams
       );
     }
 
-    for (let i = 0; i < candidatesInput.length; i += 1) {
-      const c = candidatesInput[i];
-      await client.query(
-        `INSERT INTO candidates (
-          id, round_id, room_id, movie_id, position, title, poster_path, overview, release_date, vote_average
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`,
-        [
+    if (candidatesInput.length > 0) {
+      const candValues: string[] = [];
+      const candParams: unknown[] = [];
+      for (let i = 0; i < candidatesInput.length; i += 1) {
+        const c = candidatesInput[i];
+        const base = candParams.length;
+        candValues.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10})`
+        );
+        candParams.push(
           crypto.randomUUID(),
           roundId,
           roomId,
@@ -1101,8 +1112,14 @@ export class PostgresRoomRepository {
           c.posterPath || null,
           c.overview || null,
           c.releaseDate || null,
-          c.voteAverage ?? null,
-        ]
+          c.voteAverage ?? null
+        );
+      }
+      await client.query(
+        `INSERT INTO candidates (
+          id, round_id, room_id, movie_id, position, title, poster_path, overview, release_date, vote_average
+        ) VALUES ${candValues.join(", ")};`,
+        candParams
       );
     }
 
@@ -1133,7 +1150,9 @@ export class PostgresRoomRepository {
 
     await client.query(
       `INSERT INTO room_events (room_id, version, event_type, payload, dispatched, retry_count, poison, created_at)
-       VALUES ($1, $2, 'ROSTER_FROZEN', $3, false, 0, false, $4);`,
+       VALUES
+         ($1, $2, 'ROSTER_FROZEN', $3, false, 0, false, $4),
+         ($1, $5, 'ROUND_STARTED', $6, false, 0, false, $4);`,
       [
         roomId,
         freezeVersion,
@@ -1144,14 +1163,6 @@ export class PostgresRoomRepository {
           frozenParticipantIds: connectedParticipants.map((p) => p.participant_id),
         }),
         nowIso,
-      ]
-    );
-
-    await client.query(
-      `INSERT INTO room_events (room_id, version, event_type, payload, dispatched, retry_count, poison, created_at)
-       VALUES ($1, $2, 'ROUND_STARTED', $3, false, 0, false, $4);`,
-      [
-        roomId,
         startVersion,
         JSON.stringify({
           roundId,
@@ -1163,7 +1174,6 @@ export class PostgresRoomRepository {
           ...(options?.deckFilter ? { deckFilter: options.deckFilter } : {}),
           ...(options?.deckSeed ? { deckSeed: options.deckSeed } : {}),
         }),
-        nowIso,
       ]
     );
 
@@ -1256,8 +1266,18 @@ export class PostgresRoomRepository {
     hasVotesOperationId: boolean;
     isLegacy001Only: boolean;
   }> {
+    if (this.authoritySchemaVerified) {
+      return {
+        hasRoundParticipants: true,
+        hasVotesOperationId: true,
+        isLegacy001Only: false,
+      };
+    }
     const hasRoundParticipants = await this.hasRoundParticipantsTable(client);
     const hasVotesOperationId = await this.hasVotesOperationIdColumn(client);
+    if (hasRoundParticipants && hasVotesOperationId) {
+      this.authoritySchemaVerified = true;
+    }
     if (
       hasRoundParticipants ||
       hasVotesOperationId ||
@@ -1699,6 +1719,8 @@ export class PostgresRoomRepository {
     }
 
     // 6b. Enforce sequential active-candidate progression in migrated/authority mode
+    let preCandidates: Candidate[] | null = null;
+    let preVotes: Vote[] | null = null;
     if (!schemaState.isLegacy001Only) {
       const preCandsRes = await client.query(
         "SELECT * FROM candidates WHERE room_id = $1 AND round_id = $2 ORDER BY position ASC;",
@@ -1708,9 +1730,11 @@ export class PostgresRoomRepository {
         "SELECT * FROM votes WHERE room_id = $1 AND round_id = $2 ORDER BY created_at ASC;",
         [roomId, targetRoundId]
       );
+      preCandidates = preCandsRes.rows.map(normalizeCandidate);
+      preVotes = preVotesRes.rows.map(normalizeVote);
       const preProgression = evaluateDeckProgression(
-        preCandsRes.rows.map(normalizeCandidate),
-        preVotesRes.rows.map(normalizeVote),
+        preCandidates,
+        preVotes,
         eligibleVoterIds
       );
       if (
@@ -1768,16 +1792,25 @@ export class PostgresRoomRepository {
       throw insertErr;
     }
 
-    const candsRes = await client.query(
-      "SELECT * FROM candidates WHERE room_id = $1 AND round_id = $2 ORDER BY position ASC;",
-      [roomId, targetRoundId]
-    );
-    const votesRes = await client.query(
-      "SELECT * FROM votes WHERE room_id = $1 AND round_id = $2 ORDER BY created_at ASC;",
-      [roomId, targetRoundId]
-    );
-    const allCandidates = candsRes.rows.map(normalizeCandidate);
-    const allVotes = votesRes.rows.map(normalizeVote);
+    // Reuse locked pre-insert candidate/vote snapshots in migrated/authority mode
+    // (rooms row is held FOR UPDATE for the entire transaction, and only `recordedVote` was added).
+    let allCandidates: Candidate[];
+    let allVotes: Vote[];
+    if (preCandidates !== null && preVotes !== null) {
+      allCandidates = preCandidates;
+      allVotes = [...preVotes, recordedVote];
+    } else {
+      const candsRes = await client.query(
+        "SELECT * FROM candidates WHERE room_id = $1 AND round_id = $2 ORDER BY position ASC;",
+        [roomId, targetRoundId]
+      );
+      const votesRes = await client.query(
+        "SELECT * FROM votes WHERE room_id = $1 AND round_id = $2 ORDER BY created_at ASC;",
+        [roomId, targetRoundId]
+      );
+      allCandidates = candsRes.rows.map(normalizeCandidate);
+      allVotes = votesRes.rows.map(normalizeVote);
+    }
     const progression = evaluateDeckProgression(allCandidates, allVotes, eligibleVoterIds);
 
     const nextVersion = room.state_version + 1;
@@ -2688,21 +2721,33 @@ export class PostgresRoomRepository {
       [roundId, roomId, roundNumber, nowIso]
     );
 
-    for (const member of connectedParticipants) {
+    if (connectedParticipants.length > 0) {
+      const rpValues: string[] = [];
+      const rpParams: unknown[] = [];
+      for (const member of connectedParticipants) {
+        const base = rpParams.length;
+        rpValues.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}::timestamptz, $${base + 6}::timestamptz)`
+        );
+        rpParams.push(roomId, roundId, member.participant_id, member.role, member.joined_at, nowIso);
+      }
       await client.query(
         `INSERT INTO round_participants (room_id, round_id, participant_id, frozen_role, joined_at, frozen_at)
-         VALUES ($1, $2, $3, $4, $5::timestamptz, $6::timestamptz);`,
-        [roomId, roundId, member.participant_id, member.role, member.joined_at, nowIso]
+         VALUES ${rpValues.join(", ")};`,
+        rpParams
       );
     }
 
-    for (let i = 0; i < candidatesInput.length; i += 1) {
-      const c = candidatesInput[i];
-      await client.query(
-        `INSERT INTO candidates (
-          id, round_id, room_id, movie_id, position, title, poster_path, overview, release_date, vote_average
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10);`,
-        [
+    if (candidatesInput.length > 0) {
+      const candValues: string[] = [];
+      const candParams: unknown[] = [];
+      for (let i = 0; i < candidatesInput.length; i += 1) {
+        const c = candidatesInput[i];
+        const base = candParams.length;
+        candValues.push(
+          `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}, $${base + 8}, $${base + 9}, $${base + 10})`
+        );
+        candParams.push(
           crypto.randomUUID(),
           roundId,
           roomId,
@@ -2712,8 +2757,14 @@ export class PostgresRoomRepository {
           c.posterPath || null,
           c.overview || null,
           c.releaseDate || null,
-          c.voteAverage ?? null,
-        ]
+          c.voteAverage ?? null
+        );
+      }
+      await client.query(
+        `INSERT INTO candidates (
+          id, round_id, room_id, movie_id, position, title, poster_path, overview, release_date, vote_average
+        ) VALUES ${candValues.join(", ")};`,
+        candParams
       );
     }
 
@@ -2730,7 +2781,9 @@ export class PostgresRoomRepository {
 
     await client.query(
       `INSERT INTO room_events (room_id, version, event_type, payload, dispatched, retry_count, poison, created_at)
-       VALUES ($1, $2, 'ROSTER_FROZEN', $3, false, 0, false, $4::timestamptz);`,
+       VALUES
+         ($1, $2, 'ROSTER_FROZEN', $3, false, 0, false, $4::timestamptz),
+         ($1, $5, 'ROUND_STARTED', $6, false, 0, false, $4::timestamptz);`,
       [
         roomId,
         freezeVersion,
@@ -2741,14 +2794,6 @@ export class PostgresRoomRepository {
           frozenParticipantIds: connectedParticipants.map((p) => p.participant_id),
         }),
         nowIso,
-      ]
-    );
-
-    await client.query(
-      `INSERT INTO room_events (room_id, version, event_type, payload, dispatched, retry_count, poison, created_at)
-       VALUES ($1, $2, 'ROUND_STARTED', $3, false, 0, false, $4::timestamptz);`,
-      [
-        roomId,
         startVersion,
         JSON.stringify({
           roundId,
@@ -2763,7 +2808,6 @@ export class PostgresRoomRepository {
           ...(options.deckSeed ? { deckSeed: options.deckSeed } : {}),
           ...(operationId ? { operationId } : {}),
         }),
-        nowIso,
       ]
     );
 
