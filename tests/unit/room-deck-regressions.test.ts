@@ -157,29 +157,35 @@ function createPgMockPool(options?: {
         return { rows: [] };
       }
       if (normalizedSql.includes("INSERT INTO round_participants")) {
-        frozenState.push({
-          room_id: params?.[0],
-          round_id: params?.[1],
-          participant_id: params?.[2],
-          frozen_role: params?.[3],
-          joined_at: params?.[4],
-          frozen_at: params?.[5],
-        });
+        const list = params ?? [];
+        for (let i = 0; i < list.length; i += 6) {
+          frozenState.push({
+            room_id: list[i],
+            round_id: list[i + 1],
+            participant_id: list[i + 2],
+            frozen_role: list[i + 3],
+            joined_at: list[i + 4],
+            frozen_at: list[i + 5],
+          });
+        }
         return { rows: [] };
       }
       if (normalizedSql.includes("INSERT INTO candidates")) {
-        candidatesState.push({
-          id: params?.[0],
-          round_id: params?.[1],
-          room_id: params?.[2],
-          movie_id: params?.[3],
-          position: params?.[4],
-          title: params?.[5],
-          poster_path: params?.[6],
-          overview: params?.[7],
-          release_date: params?.[8],
-          vote_average: params?.[9],
-        });
+        const list = params ?? [];
+        for (let i = 0; i < list.length; i += 10) {
+          candidatesState.push({
+            id: list[i],
+            round_id: list[i + 1],
+            room_id: list[i + 2],
+            movie_id: list[i + 3],
+            position: list[i + 4],
+            title: list[i + 5],
+            poster_path: list[i + 6],
+            overview: list[i + 7],
+            release_date: list[i + 8],
+            vote_average: list[i + 9],
+          });
+        }
         return { rows: [] };
       }
       if (normalizedSql.includes("UPDATE rooms") && normalizedSql.includes("SET status = 'ACTIVE'")) {
@@ -189,13 +195,32 @@ function createPgMockPool(options?: {
         return { rows: [] };
       }
       if (normalizedSql.includes("INSERT INTO room_events")) {
-        eventsState.push({
-          room_id: params?.[0],
-          version: params?.[1],
-          event_type: normalizedSql.includes("ROSTER_FROZEN") ? "ROSTER_FROZEN" : "ROUND_STARTED",
-          payload: params?.[2],
-          created_at: params?.[3],
-        });
+        if (normalizedSql.includes("ROSTER_FROZEN") && normalizedSql.includes("ROUND_STARTED")) {
+          eventsState.push(
+            {
+              room_id: params?.[0],
+              version: params?.[1],
+              event_type: "ROSTER_FROZEN",
+              payload: params?.[2],
+              created_at: params?.[3],
+            },
+            {
+              room_id: params?.[0],
+              version: params?.[4],
+              event_type: "ROUND_STARTED",
+              payload: params?.[5],
+              created_at: params?.[3],
+            }
+          );
+        } else {
+          eventsState.push({
+            room_id: params?.[0],
+            version: params?.[1],
+            event_type: normalizedSql.includes("ROSTER_FROZEN") ? "ROSTER_FROZEN" : "ROUND_STARTED",
+            payload: params?.[2],
+            created_at: params?.[3],
+          });
+        }
         return { rows: [] };
       }
       if (normalizedSql === "SELECT * FROM rooms WHERE id = $1;") {

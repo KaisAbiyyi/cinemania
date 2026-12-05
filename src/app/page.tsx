@@ -18,8 +18,8 @@ export default function Home() {
   return (<>
     <HeroSection />
     <GenreList />
-    <MediaScrollableList showOnly={10} title="Popular Movies" redirectTo="movie" orientation="horizontal" type="movie" />
-    <MediaScrollableList showOnly={10} title="Popular TV Series" redirectTo="tv" orientation="horizontal" type="tv" />
+    <MediaScrollableList showOnly={10} title="Popular Movies" redirectTo="movie" orientation="horizontal" type="movie" deferUntilVisible />
+    <MediaScrollableList showOnly={10} title="Popular TV Series" redirectTo="tv" orientation="horizontal" type="tv" deferUntilVisible />
     <Tabs defaultValue="now-playing" className="p-8 -mx-8 bg-gradient-to-tl from-indigo-950 via via-indigo-950 to-primary">
       <TabsList className="z-10 bg-indigo-950">
         <TabsTrigger value="now-playing" className="data-[state=active]:bg-gradient-to-tl data-[state=active]:from-indigo-950 data-[state=active]:via-primary data-[state=active]:to-primary data-[state=active]:text-primary-foreground text-slate-100">Now Playing Movies</TabsTrigger>
@@ -33,7 +33,8 @@ export default function Home() {
           orientation="horizontal"
           showOnly={5}
           datePreset="movie-now-playing"
-          type="movie" />
+          type="movie"
+          deferUntilVisible />
       </TabsContent>
       <TabsContent value="upcoming">
         <MediaScrollableList
@@ -43,7 +44,8 @@ export default function Home() {
           orientation="horizontal"
           showOnly={5}
           datePreset="movie-upcoming"
-          type="movie" />
+          type="movie"
+          deferUntilVisible />
       </TabsContent>
     </Tabs>
     <MediaScrollableList
@@ -58,7 +60,8 @@ export default function Home() {
         }
       }
       showOnly={3}
-      type="movie" />
+      type="movie"
+      deferUntilVisible />
   </>
   );
 }

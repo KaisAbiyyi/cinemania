@@ -5,6 +5,7 @@ import { handleGuestApiError, privateJsonResponse } from "@/lib/server/auth/gues
 import { getRoomAuthorityStore } from "@/lib/server/room/roomStore";
 import { submitRoomVoteWithSession } from "@/lib/server/room/roomSnapshot";
 import { notifyAfterCommit } from "@/lib/server/realtime/notifyAfterCommit";
+import { observeRoomOperation } from "@/lib/server/observability/roomMetrics";
 
 /**
  * POST /api/rooms/[roomId]/votes
@@ -16,16 +17,20 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ roomId: string }> }
 ) {
-  try {
-    assertSameOriginCsrf(request);
-    const { roomId } = await context.params;
-    await enforceRoomRateLimit(request, "vote", roomId);
-    const store = getRoomAuthorityStore();
-    const result = await submitRoomVoteWithSession(request, roomId, store);
-    await notifyAfterCommit(store, result.room.roomId);
+  return observeRoomOperation("vote", async (obs) => {
+    try {
+      assertSameOriginCsrf(request);
+      const { roomId } = await context.params;
+      obs.setRoomId(roomId);
+      await enforceRoomRateLimit(request, "vote", roomId);
+      const store = getRoomAuthorityStore();
+      const result = await submitRoomVoteWithSession(request, roomId, store);
+      obs.setRoomId(result.room.roomId);
+      await notifyAfterCommit(store, result.room.roomId);
 
-    return privateJsonResponse(result, 200);
-  } catch (err) {
-    return handleGuestApiError(err);
-  }
+      return privateJsonResponse(result, 200);
+    } catch (err) {
+      return handleGuestApiError(err);
+    }
+  });
 }

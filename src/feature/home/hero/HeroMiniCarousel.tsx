@@ -1,5 +1,5 @@
 import Autoplay from 'embla-carousel-autoplay';
-import { FC } from "react";
+import { FC, useMemo } from "react";
 import { Carousel, CarouselContent, CarouselItem } from "@/components/ui/carousel";
 import HeroMiniCarouselImage from "./HeroMiniCarouselImage";
 import { useHeroCarousel } from '../hooks/HeroCarouselProvider';
@@ -11,14 +11,14 @@ interface HeroMiniCarouselProps {
 const HeroMiniCarousel: FC<HeroMiniCarouselProps> = ({ media }) => {
     const { activeIndex, setApi, handleItemClick, } = useHeroCarousel();
     const imgUrl = process.env.NEXT_PUBLIC_TMDB_POSTER_URL;
+    const plugins = useMemo(() => [Autoplay({ delay: 10000, stopOnInteraction: true })], []);
 
-    
     return (
         <Carousel
             className="w-full h-0 lg:w-1/3 lg:h-fit "
             setApi={setApi}
             opts={{ loop: true }}
-            plugins={[Autoplay({ delay: 10000, stopOnInteraction: true })]}
+            plugins={plugins}
         >
             <CarouselContent className="h-0 p-0 lg:p-2 lg:h-fit">
                 {media.map((item, index) => (
@@ -34,7 +34,7 @@ const HeroMiniCarousel: FC<HeroMiniCarouselProps> = ({ media }) => {
                                     ? "transition-none outline-offset-2 outline-2 outline-primary"
                                     : ""
                                 }`}
-                            src={`${imgUrl}/w500/${item.poster_path}`}
+                            src={`${imgUrl}/w185${item.poster_path.startsWith("/") ? item.poster_path : `/${item.poster_path}`}`}
                         />
                     </CarouselItem>
                 ))}

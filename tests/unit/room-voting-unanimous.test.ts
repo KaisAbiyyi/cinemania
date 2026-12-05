@@ -1043,20 +1043,23 @@ describe("CINE-017 SQLite Repository Immutability, Frozen Roster, Idempotency & 
           };
         }
         if (sql.includes("SELECT * FROM votes WHERE room_id = $1 AND round_id = $2 ORDER BY created_at ASC")) {
+          const hasInserted = executedSql.some((q) => q.includes("INSERT INTO votes"));
           return {
-            rows: [
-              {
-                id: crypto.randomUUID(),
-                room_id: roomId,
-                round_id: roundId,
-                participant_id: hostId,
-                candidate_id: candId,
-                movie_id: 550,
-                vote: "LIKE",
-                operation_id: "pg-op-1",
-                created_at: nowIso,
-              },
-            ],
+            rows: hasInserted
+              ? [
+                  {
+                    id: crypto.randomUUID(),
+                    room_id: roomId,
+                    round_id: roundId,
+                    participant_id: hostId,
+                    candidate_id: candId,
+                    movie_id: 550,
+                    vote: "LIKE",
+                    operation_id: "pg-op-1",
+                    created_at: nowIso,
+                  },
+                ]
+              : [],
           };
         }
         if (sql.includes("UPDATE rooms") && sql.includes("RETURNING *")) {

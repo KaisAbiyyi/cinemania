@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { cn } from "@/lib/utils";
-import { FC, useState } from "react";
+import { FC } from "react";
 
 interface HeroMiniCarouselImageProps {
     src: string;
@@ -13,19 +13,18 @@ const HeroMiniCarouselImage: FC<HeroMiniCarouselImageProps> = ({
     className,
     alt = "",
 }) => {
-    const [loading, setLoading] = useState(true);
-
     return (
         <Image
             src={src}
             alt={alt}
-            width={500} // Sesuaikan nilai width sesuai kebutuhan
-            height={750} // Sesuaikan nilai height sesuai kebutuhan
+            width={80}
+            height={120}
+            sizes="80px"
+            loading="lazy"
             className={cn(
-                `rounded-md h-10 md:h-fit md:w-fit w-full object-cover transition-filter duration-500 ${loading ? 'blur-lg' : 'blur-0'}`,
+                "rounded-md h-10 md:h-fit md:w-fit w-full object-cover",
                 className
             )}
-            onLoadingComplete={() => setLoading(false)}
         />
     );
 };

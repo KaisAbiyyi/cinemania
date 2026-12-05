@@ -7,6 +7,7 @@ import {
   parseJsonBodySafe,
   updateParticipantPresenceWithSession,
 } from "@/lib/server/room/roomSnapshot";
+import { observeRoomOperation } from "@/lib/server/observability/roomMetrics";
 
 /**
  * POST /api/rooms/[roomId]/presence
@@ -17,26 +18,30 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ roomId: string }> }
 ) {
-  try {
-    assertSameOriginCsrf(request);
-    const body = await parseJsonBodySafe(request);
-    const { roomId } = await context.params;
-    const store = getRoomAuthorityStore();
-    const result = await updateParticipantPresenceWithSession(request, roomId, store, { body });
-    if (result.changed) {
-      await notifyAfterCommit(store, result.room.roomId);
-    }
+  return observeRoomOperation("presence", async (obs) => {
+    try {
+      assertSameOriginCsrf(request);
+      const body = await parseJsonBodySafe(request);
+      const { roomId } = await context.params;
+      obs.setRoomId(roomId);
+      const store = getRoomAuthorityStore();
+      const result = await updateParticipantPresenceWithSession(request, roomId, store, { body });
+      obs.setRoomId(result.room.roomId);
+      if (result.changed) {
+        await notifyAfterCommit(store, result.room.roomId);
+      }
 
-    return privateJsonResponse(
-      {
-        updated: result.updated,
-        changed: result.changed,
-        room: result.room,
-        viewer: result.viewer,
-      },
-      200
-    );
-  } catch (err) {
-    return handleGuestApiError(err);
-  }
+      return privateJsonResponse(
+        {
+          updated: result.updated,
+          changed: result.changed,
+          room: result.room,
+          viewer: result.viewer,
+        },
+        200
+      );
+    } catch (err) {
+      return handleGuestApiError(err);
+    }
+  });
 }
