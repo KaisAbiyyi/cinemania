@@ -31,11 +31,12 @@ const MediaDetailCastCrew: FC<MediaDetailCastCrewProps> = ({ data, mediaType, me
     const pathname = usePathname();
     const isMovie = mediaType === "movie";
 
-    const director = data.crew.find((person) => person.job === "Director");
+    const crew = Array.isArray(data?.crew) ? data.crew : [];
+    const director = crew.find((person) => person.job === "Director");
     const creators = !isMovie && "created_by" in mediaData ? mediaData.created_by : [];
 
     // Ambil semua kru dari departemen Writing
-    const writers = data.crew.filter((person) => person.department === "Writing");
+    const writers = crew.filter((person) => person.department === "Writing");
     const topWriters = writers.slice(0, 3);
 
     // Gunakan hook untuk TV aggregate credits hanya jika mediaType adalah "tv"
@@ -47,7 +48,7 @@ const MediaDetailCastCrew: FC<MediaDetailCastCrewProps> = ({ data, mediaType, me
     } = useMediaAggregateCredits({ id: mediaData.id, enabled: !isMovie });
 
     // Tentukan sumber data cast
-    const cast = isMovie ? data.cast : aggregateCredits?.cast || [];
+    const cast = (isMovie ? data?.cast : aggregateCredits?.cast) ?? [];
 
     // Tampilkan skeleton loading jika sedang memuat data
     if (!isMovie && isLoading) {

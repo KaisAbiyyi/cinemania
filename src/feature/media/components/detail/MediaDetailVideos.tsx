@@ -54,7 +54,7 @@ const MediaDetailVideos: FC<MediaDetailVideosProps> = ({ id, mediaType }) => {
         );
     }
 
-    if (!data || !data.results.length) {
+    if (!data?.results?.length) {
         return (
             <div className="flex flex-col gap-4 md:gap-6 lg:gap-8 xl:gap-10">
                 <div className="flex flex-col gap-2 md:gap-4 lg:gap-8">

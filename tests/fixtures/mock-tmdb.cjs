@@ -108,6 +108,31 @@ const fixtures = {
     status: "Released",
     tagline: "Mischief. Mayhem. Soap."
   },
+  // Minimal TV detail (GET /tv/{id}). TV sub-resources get an empty, correctly shaped payload
+  // (see getFixture); movie sub-resources still return the bare movie detail so the detail
+  // components keep being exercised with partial payloads.
+  tvDetail: {
+    id: 1399,
+    name: "Game of Thrones",
+    original_name: "Game of Thrones",
+    overview: "Seven noble families fight for control of the mythical land of Westeros.",
+    poster_path: "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
+    backdrop_path: "/2OMB0ynKlyIenMJWI2Dy9IWT4c.jpg",
+    first_air_date: "2011-04-17",
+    last_air_date: "2019-05-19",
+    vote_average: 8.4,
+    vote_count: 23000,
+    genres: [{ id: 18, name: "Drama" }],
+    status: "Ended",
+    type: "Scripted",
+    original_language: "en",
+    number_of_seasons: 8,
+    number_of_episodes: 73,
+    created_by: [],
+    networks: [],
+    seasons: [],
+    tagline: "Winter is coming."
+  },
   movieList: {
     page: 1,
     results: [
@@ -302,6 +327,14 @@ function getFixture(urlObj) {
 
   if (pathname.includes('/movie/popular') || pathname.includes('/movie/top_rated')) {
     return fixtures.movieList;
+  }
+
+  if (pathname.match(/\/tv\/\d+\/[a-z_]+$/)) {
+    return { id: fixtures.tvDetail.id, results: [], cast: [], crew: [] };
+  }
+
+  if (pathname.match(/\/tv\/\d+$/)) {
+    return fixtures.tvDetail;
   }
 
   if (pathname.match(/\/movie\/\d+/)) {

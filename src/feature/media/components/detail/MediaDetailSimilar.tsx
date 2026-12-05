@@ -44,7 +44,7 @@ const MediaDetailSimilar: FC<MediaDetailSimilarProps> = ({ id, mediaType }) => {
                     <h1 className="text-lg font-bold md:text-xl lg:text-2xl xl:text-3xl">Similar</h1>
                 </div>
             </div>
-            {similarData.results.length === 0 ? (
+            {!similarData.results?.length ? (
                 <EmptyState
                     title="No similar media"
                     message="No similar media available."
