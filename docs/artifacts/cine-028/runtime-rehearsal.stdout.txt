@@ -1,0 +1,8 @@
+{
+  "verdict": "PASS",
+  "twoInstance": "PASS",
+  "providerOutage": "PASS",
+  "expiredCleanup": "PASS",
+  "observability": "PASS",
+  "disposableClusterRemoved": true
+}
