@@ -50,14 +50,14 @@ const DetailHeaderInfo: FC<DetailHeaderInfoProps> = ({ mediaType, data, crewData
 
     // Ambil release_date pertama yang valid
     const getValidReleaseDate = (iso: string): string | undefined => {
-        const regionEntry = releaseData?.results.find((item) => item.iso_3166_1 === iso);
-        return regionEntry?.release_dates.find((rd) => !!rd.release_date)?.release_date;
+        const regionEntry = releaseData?.results?.find((item) => item.iso_3166_1 === iso);
+        return regionEntry?.release_dates?.find((rd) => !!rd.release_date)?.release_date;
     };
 
     // Ambil certification pertama yang valid
     const getValidCertification = (iso: string): string | undefined => {
-        const regionEntry = releaseData?.results.find((item) => item.iso_3166_1 === iso);
-        return regionEntry?.release_dates.find((rd) => !!rd.certification)?.certification;
+        const regionEntry = releaseData?.results?.find((item) => item.iso_3166_1 === iso);
+        return regionEntry?.release_dates?.find((rd) => !!rd.certification)?.certification;
     };
 
     const rawReleaseDate = isMovie
@@ -66,8 +66,8 @@ const DetailHeaderInfo: FC<DetailHeaderInfoProps> = ({ mediaType, data, crewData
 
     const certification = isMovie
         ? getValidCertification(regionCode) || getValidCertification("US")
-        : contentRatings?.results.find(r => r.iso_3166_1 === regionCode)?.rating ||
-        contentRatings?.results.find(r => r.iso_3166_1 === "US")?.rating;
+        : contentRatings?.results?.find(r => r.iso_3166_1 === regionCode)?.rating ||
+        contentRatings?.results?.find(r => r.iso_3166_1 === "US")?.rating;
 
     console.log(contentRatings)
 
@@ -79,13 +79,15 @@ const DetailHeaderInfo: FC<DetailHeaderInfoProps> = ({ mediaType, data, crewData
 
 
     const genres = data.genres ?? [];
+    // TMDB may omit crew entirely; never let a partial response crash the client tree.
+    const crew = Array.isArray(crewData) ? crewData : [];
     // Ambil satu director
-    const director = crewData.find((person) => person.job === "Director");
-    const creators = !isMovie && "created_by" in data ? data.created_by : [];
+    const director = crew.find((person) => person.job === "Director");
+    const creators = !isMovie && "created_by" in data ? data.created_by ?? [] : [];
 
 
     // Ambil semua kru dari departemen Writing
-    const writers = crewData.filter((person) => person.department === "Writing");
+    const writers = crew.filter((person) => person.department === "Writing");
 
     const topWriters = writers.slice(0, 3);
 
@@ -114,7 +116,7 @@ const DetailHeaderInfo: FC<DetailHeaderInfoProps> = ({ mediaType, data, crewData
                                 </span>
                                 <span className="flex items-center gap-1">
                                     <Star fill="currentColor" size={14} />
-                                    {data.vote_average.toFixed(1)}
+                                    {(data.vote_average ?? 0).toFixed(1)}
                                 </span>
                                 <span>{runtime}</span>
                                 <span>{dateFormatted}</span>
@@ -214,7 +216,7 @@ const DetailHeaderInfo: FC<DetailHeaderInfoProps> = ({ mediaType, data, crewData
                             </span>
                             <span className="flex items-center gap-1">
                                 <Star fill="currentColor" size={14} />
-                                {data.vote_average.toFixed(1)}
+                                {(data.vote_average ?? 0).toFixed(1)}
                             </span>
                             <span>{runtime}</span>
                             <span>{dateFormatted}</span>

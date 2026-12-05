@@ -44,7 +44,7 @@ const MediaDetailRecommendations: FC<MediaDetailRecommendationsProps> = ({ id, m
                     <h1 className="text-lg font-bold md:text-xl lg:text-2xl xl:text-3xl">Recommendations</h1>
                 </div>
             </div>
-            {similarData.results.length === 0 ? (
+            {!similarData.results?.length ? (
                 <EmptyState
                     title="No recommendations"
                     message="No recommended media available."

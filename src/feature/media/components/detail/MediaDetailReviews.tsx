@@ -29,7 +29,7 @@ const MediaDetailReviews: FC<MediaDetailReviewsProps> = ({ id, mediaType }) => {
     });
 
     const sortedReviews: MediaReviews["results"] = useMemo(() => {
-        if (!data || !data.results.length) return [];
+        if (!data?.results?.length) return [];
         const randomIndex = Math.floor(Math.random() * data.results.length);
         return [data.results[randomIndex]];
     }, [data]);
@@ -51,7 +51,7 @@ const MediaDetailReviews: FC<MediaDetailReviewsProps> = ({ id, mediaType }) => {
         );
     }
 
-    if (!data || !data.results.length) {
+    if (!data?.results?.length) {
         return <EmptyState title="No reviews" message="No reviews available." />;
     }
 
