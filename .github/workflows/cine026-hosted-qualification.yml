@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: Exact reviewed HEAD of draft PR 66
+        description: Exact reviewed candidate commit SHA on main (post-CINE-027 / GH-63 Phase A)
         required: true
         type: string
       project:
@@ -37,7 +37,7 @@ permissions:
 
 env:
   NODE_VERSION: '24.21.0'
-  CANDIDATE: 3690ba9575ea8f39680a0533c38c004722dda621
+  CANDIDATE: ac3c72101118ec07c8314dff52010c65dc1de0e4
   PROJECT: dmrbticnsczhyaiftrar
 
 jobs:
@@ -98,7 +98,7 @@ jobs:
           NODE
       - name: Verify target selection and all 39 entries without credentials
         run: node scripts/cine026-actions/qualification.cjs list
-      - name: Verify live draft candidate with GitHub's read-only token
+      - name: Verify pinned candidate commit on main with GitHub's read-only token
         if: >-
           github.event_name == 'workflow_dispatch' ||
           github.event.pull_request.head.repo.full_name == github.repository

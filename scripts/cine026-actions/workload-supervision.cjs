@@ -308,10 +308,10 @@ async function runSupervisor({
           if (kind === "workload" && args[0] === "--worker-qualification") emitSite(siteReader.read(line));
           const attemptFailed = line.includes("[CINEMATCH_REALTIME_ATTEMPT]") && line.includes('"kind":"transport"');
           if (attemptFailed || (line.includes("[CINEMATCH_REALTIME_") && now() - lastSnapshot >= 5_000)) snapshot();
-          // The outer runner rebuilds the worker proof from its allowlist.
+          // The outer runner rebuilds the worker proof and GH-63 outbox metrics from its allowlist.
           if (kind === "workload" && args[0] === "--worker-qualification" &&
               (line.startsWith("CINE026_WORKER_RECOVERY ") || line.startsWith("CINE026_STEP8_WARMUP ") ||
-               line.startsWith("CINE026_STEP8_FIRST "))) emit(line);
+               line.startsWith("CINE026_STEP8_FIRST ") || line.startsWith("CINE063_OUTBOX_METRICS "))) emit(line);
         });
         children.add(child);
         return {

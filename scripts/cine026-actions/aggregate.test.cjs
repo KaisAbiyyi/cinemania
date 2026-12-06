@@ -9,7 +9,7 @@ const { test } = require("node:test");
 const { aggregate, summarizeAggregate, parseRunIds, REQUIRED, PASS_VERDICT, WORKFLOW_PATH } = require("./aggregate.cjs");
 const { scopedVerdict, decideVerdict, runAggregate, GATE_C_MODES } = require("./qualification.cjs");
 
-const candidate = "3690ba9575ea8f39680a0533c38c004722dda621";
+const candidate = "ac3c72101118ec07c8314dff52010c65dc1de0e4";
 const workflowSha = "e264b97e04f73b0b84d67cfcf01c07dc0c56d6dd";
 const modes = Object.keys(REQUIRED);
 

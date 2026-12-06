@@ -328,7 +328,7 @@ test("the bridge cooperatively stops the active child and preserves the supervis
 test("a worker recovery proof cannot certify zero failures from an empty terminal transport report", async () => {
   const f = fakeSupervisor();
   f.line("CINE026_WORKER_RECOVERY " + JSON.stringify({
-    appCommit: "3690ba9575ea8f39680a0533c38c004722dda621", versions: [6, 7],
+    appCommit: "ac3c72101118ec07c8314dff52010c65dc1de0e4", versions: [6, 7],
     receiptToPrivateHintMs: [12, 13], receiptToDurableReadbackMs: [19, 21],
   }));
   f.terminal(0, { ...transport, http: { ...transport.http, count: 0, okCount: 0, maxMs: 0 } });
@@ -338,17 +338,78 @@ test("a worker recovery proof cannot certify zero failures from an empty termina
   assert.equal(stableWorkload(result), false);
 });
 
-test("the Gate B step 8 diagnostics reach the evidence through the supervisor relay and nothing beside them", async () => {
+test("the Gate B step 8 diagnostics and CINE063_OUTBOX_METRICS reach the evidence through the supervisor relay and nothing beside them", async () => {
   const f = fakeSupervisor();
+  const outboxPayload = {
+    lock_failures: 1,
+    provider_failures: { total: 0, transport: 0, status: 0, authorization: 0, rejected: 0 },
+    oldest_pending_ms: { peak: 120, final: 0 },
+    continuous_pending_ms: { peak: 100, final: 0 },
+    retry_count: { peak: 1, final: 0 },
+    poison_count: { peak: 0, final: 0 },
+    db_samples: 4,
+    private_ws_delivery_latency_ms: {
+      transport: "private_websocket",
+      uiPollFallbackUsed: false,
+      appHttpReadsDuringWindow: 0,
+      samples: 30,
+      min: 18.2,
+      p50: 41.5,
+      p95: 88.0,
+      p99: 112.4,
+      max: 112.4,
+    },
+    leakedSecret: "should-not-leak",
+  };
   f.line("CINE026_STEP8_WARMUP " + JSON.stringify({ routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 }));
   f.line("CINE026_STEP8_FIRST " + JSON.stringify({ status: 200, ms: 900, hintReceived: false }));
   f.line("CINE026_STEP8_OTHER " + JSON.stringify({ routeStatus: 401, routeMs: 1, readStatus: 200, readMs: 1 }));
+  f.line("CINE063_OUTBOX_METRICS " + JSON.stringify(outboxPayload));
   f.terminal(0, transport);
   const result = await f.done;
   assert.deepEqual(result.step8, {
     warmup: { routeStatus: 401, routeMs: 4800, readStatus: 200, readMs: 250 },
     first: { status: 200, ms: 900, hintReceived: false },
   });
+  assert.deepEqual(result.outboxMetrics, {
+    lock_failures: 1,
+    provider_failures: { total: 0, transport: 0, status: 0, authorization: 0, rejected: 0 },
+    oldest_pending_ms: { peak: 120, final: 0 },
+    continuous_pending_ms: { peak: 100, final: 0 },
+    retry_count: { peak: 1, final: 0 },
+    poison_count: { peak: 0, final: 0 },
+    db_samples: 4,
+    private_ws_delivery_latency_ms: {
+      transport: "private_websocket",
+      uiPollFallbackUsed: false,
+      appHttpReadsDuringWindow: 0,
+      samples: 30,
+      min: 18.2,
+      p50: 41.5,
+      p95: 88.0,
+      p99: 112.4,
+      max: 112.4,
+    },
+  });
+  assert.equal(JSON.stringify(result).includes("should-not-leak"), false);
+
+  // Non-Gate-B workloads never forward CINE063_OUTBOX_METRICS through the supervisor adapter.
+  const emittedGateA = [];
+  await runSupervisor({
+    args: ["--project", "chromium"],
+    createClient: () => ({}),
+    diagnostics: { observe() {}, summary: () => transport },
+    emit: line => emittedGateA.push(line),
+    start(_args, _env, onLine) {
+      onLine("CINE063_OUTBOX_METRICS " + JSON.stringify(outboxPayload));
+      return { done: Promise.resolve(0), stop: async () => 0 };
+    },
+    async main({ startChild }) {
+      await startChild(["playwright"], {}, () => {}).done;
+      return { exitCode: 0 };
+    },
+  });
+  assert.equal(emittedGateA.some(line => line.startsWith("CINE063_OUTBOX_METRICS ")), false);
 });
 
 test("an unsolicited supervisor stop cannot pass even with exit 0 and complete cleanup", async () => {

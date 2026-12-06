@@ -3,10 +3,10 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, stableWorkload, verifiedCleanup } =
+const { CANDIDATE_SHA, readOutboxMetrics, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, stableWorkload, verifiedCleanup } =
   require("./qualification.cjs");
 
-const sha = "3690ba9575ea8f39680a0533c38c004722dda621";
+const sha = "ac3c72101118ec07c8314dff52010c65dc1de0e4";
 const dispatch = {
   GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: "KaisAbiyyi/cinemania",
   GITHUB_REF: "refs/heads/main", GITHUB_RUN_ATTEMPT: "1", DISPATCH_SHA: sha,
@@ -196,30 +196,112 @@ test("an unacknowledged release, stranded process or missing evidence never pass
   assert.equal(stableWorkload({ ...state, metrics: { ...metrics, counts: { ...metrics.counts, capacity: 1 } } }), false);
 });
 
-test("PR lookup uses the runner token without redirects and rejects failed or changed evidence", async () => {
-  const pr = { state: "open", draft: true,
-    head: { sha, ref: "feature/cine-026-063-integration", repo: { full_name: "KaisAbiyyi/cinemania" } } };
+test("candidate compare lookup uses the runner token without redirects and accepts only commits merged on main", async () => {
+  const identical = { status: "identical", base_commit: { sha }, merge_base_commit: { sha } };
   const request = async (url, options) => {
-    assert.equal(url, "https://api.github.com/repos/KaisAbiyyi/cinemania/pulls/66");
+    assert.equal(url, "https://api.github.com/repos/KaisAbiyyi/cinemania/compare/" + sha + "...main");
     assert.equal(options.headers.authorization, "Bearer test-token");
     assert.equal(options.redirect, "error");
-    return { ok: true, json: async () => pr };
+    return { ok: true, json: async () => identical };
   };
+  assert.equal(CANDIDATE_SHA, sha);
   await assert.doesNotReject(() => verifyLivePR("test-token", request));
   await assert.doesNotReject(() => verifyLivePR("test-token", async () => ({
-    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: true }),
+    ok: true, json: async () => ({ status: "ahead", base_commit: { sha }, merge_base_commit: { sha } }),
   })));
   await assert.rejects(() => verifyLivePR("test-token", async () => ({
-    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: false }),
+    ok: true, json: async () => ({ status: "diverged", base_commit: { sha }, merge_base_commit: { sha: "0".repeat(40) } }),
   })), /PR_CANDIDATE_MISMATCH/);
   await assert.rejects(() => verifyLivePR("test-token", async () => ({
-    ok: true, json: async () => ({ ...pr, state: "open", draft: false, merged: false }),
+    ok: true, json: async () => ({ status: "behind", base_commit: { sha }, merge_base_commit: { sha: "0".repeat(40) } }),
+  })), /PR_CANDIDATE_MISMATCH/);
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ status: "ahead", base_commit: { sha: "0".repeat(40) }, merge_base_commit: { sha } }),
+  })), /PR_CANDIDATE_MISMATCH/);
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ status: "ahead", base_commit: { sha }, merge_base_commit: { sha: "0".repeat(40) } }),
   })), /PR_CANDIDATE_MISMATCH/);
   await assert.rejects(() => verifyLivePR("", request), /PR_LOOKUP_TOKEN_MISSING/);
   await assert.rejects(() => verifyLivePR("test-token", async () => ({ ok: false, status: 403 })),
     /PR_LOOKUP_HTTP_403/);
-  pr.head.sha = "0".repeat(40);
-  await assert.rejects(() => verifyLivePR("test-token", request), /PR_CANDIDATE_MISMATCH/);
+  await assert.rejects(() => verifyLivePR("test-token", async () => { throw new Error("network"); }),
+    /PR_LOOKUP_TRANSPORT_FAILED/);
+});
+
+test("CINE063_OUTBOX_METRICS are sanitized fail-closed, surfaced in summary without breaking aggregate, and never leak raw strings (GH-63 Phase B)", () => {
+  const { summarize } = require("./qualification.cjs");
+  const { REQUIRED } = require("./aggregate.cjs");
+  const { createOutboxMetricsCollector } = require("../cine026/outbox-metrics.cjs");
+
+  const collector = createOutboxMetricsCollector();
+  collector.recordLockFailure(2);
+  collector.recordProviderFailure("transport", 1);
+  collector.observeDbSample({ pending: 1, oldestPendingMs: 420, retryCount: 1, poisonCount: 0 }, 1000);
+  collector.observeDbSample({ pending: 0, oldestPendingMs: 0, retryCount: 1, poisonCount: 0 }, 1300);
+  collector.recordPrivateWsLatency([42.5, 65.25, 110.5], { uiPollFallbackUsed: false, appHttpReadsDuringWindow: 0 });
+  const rawFromCollector = { ...collector.summary(), secret: "should-not-leak", url: "https://should-not-leak.invalid" };
+
+  const state = {};
+  observeLine(state, "CINE063_OUTBOX_METRICS " + JSON.stringify(rawFromCollector));
+  assert.deepEqual(state.outboxMetrics, {
+    lock_failures: 2,
+    provider_failures: { total: 1, transport: 1, status: 0, authorization: 0, rejected: 0 },
+    oldest_pending_ms: { peak: 420, final: 0 },
+    continuous_pending_ms: { peak: 0, final: 0 },
+    retry_count: { peak: 1, final: 1 },
+    poison_count: { peak: 0, final: 0 },
+    db_samples: 2,
+    private_ws_delivery_latency_ms: {
+      transport: "private_websocket",
+      uiPollFallbackUsed: false,
+      appHttpReadsDuringWindow: 0,
+      samples: 3,
+      min: 42.5,
+      p50: 65.25,
+      p95: 110.5,
+      p99: 110.5,
+      max: 110.5,
+    },
+  });
+  assert.equal(JSON.stringify(state.outboxMetrics).includes("should-not-leak"), false);
+  assert.equal("transport" in state.outboxMetrics, false, "nested transport sub-object is dropped in favor of CINE026_TRANSPORT_DIAGNOSTICS");
+
+  // Null latency is allowed (e.g. partial/pre-latency snapshot).
+  assert.equal(readOutboxMetrics({ ...state.outboxMetrics, private_ws_delivery_latency_ms: null })?.private_ws_delivery_latency_ms, null);
+
+  // Malformed payloads are rejected fail-closed and never overwrite previously captured valid metrics.
+  const valid = state.outboxMetrics;
+  for (const bad of [
+    null,
+    [],
+    { ...valid, lock_failures: -1 },
+    { ...valid, lock_failures: "2" },
+    { ...valid, provider_failures: { total: 9, transport: 1, status: 0, authorization: 0, rejected: 0 } },
+    { ...valid, oldest_pending_ms: { peak: 10, final: 20 } },
+    { ...valid, continuous_pending_ms: { peak: -1, final: 0 } },
+    { ...valid, retry_count: { peak: 1.5, final: 1 } },
+    { ...valid, poison_count: { peak: 0, final: 1 } },
+    { ...valid, db_samples: -1 },
+    { ...valid, private_ws_delivery_latency_ms: { ...valid.private_ws_delivery_latency_ms, transport: "ui_poll" } },
+    { ...valid, private_ws_delivery_latency_ms: { ...valid.private_ws_delivery_latency_ms, uiPollFallbackUsed: "false" } },
+    { ...valid, private_ws_delivery_latency_ms: { ...valid.private_ws_delivery_latency_ms, samples: 0 } },
+    { ...valid, private_ws_delivery_latency_ms: { ...valid.private_ws_delivery_latency_ms, p50: 999 } },
+    { ...valid, private_ws_delivery_latency_ms: { ...valid.private_ws_delivery_latency_ms, min: -1 } },
+  ]) {
+    assert.equal(readOutboxMetrics(bad), null, "expected null for malformed " + JSON.stringify(bad));
+    observeLine(state, "CINE063_OUTBOX_METRICS " + JSON.stringify(bad));
+  }
+  observeLine(state, "CINE063_OUTBOX_METRICS not-json");
+  assert.deepEqual(state.outboxMetrics, valid, "malformed lines must not clobber valid outbox metrics");
+
+  const summary = summarize({
+    candidate: sha, mode: "gate-b-only", preflight: { status: "PASS" },
+    gates: { A: "NOT RUN", B: "PASS", C: "NOT RUN", D: "PASS" },
+    verdict: REQUIRED["gate-b-only"].verdict,
+    workload: [{ gate: "B", exitCode: 0, outboxMetrics: valid }],
+  });
+  assert.match(summary, /Verdict: WARM-PATH GATE B ONLY PASSED; COLD-PATH NOT QUALIFIED/);
+  assert.match(summary, /CINE063_OUTBOX_METRICS.*lock_failures=2.*provider_failures=1.*oldest_pending_ms peak=420.*continuous_pending_ms peak=0.*retry_count peak=1.*poison_count peak=0.*private_ws_delivery_latency_ms p50=65\.25 p95=110\.5 p99=110\.5 max=110\.5 ms/);
 });
 
 const readyWarmup = () => ({ status: "READY", requests: [], cleanup: { leaseRelease: "released", readback: "PASS" } });
@@ -609,4 +691,6 @@ test("the consent step that refuses full mode runs in the verify job and the sta
   assert.doesNotMatch(verify, /SUPABASE_|environment:/, "the verify job has no staging credentials or environment");
   assert.match(qualify, /needs: verify/);
   assert.match(qualify, /environment: cine026-staging/);
+  const workflowPin = /CANDIDATE:\s*([0-9a-f]{40})/.exec(workflow)?.[1];
+  assert.equal(workflowPin, CANDIDATE_SHA, "workflow CANDIDATE pin must match qualification.cjs sha");
 });
