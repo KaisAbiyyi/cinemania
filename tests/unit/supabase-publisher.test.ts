@@ -168,3 +168,40 @@ it("gives every attempt the same 1500 ms deadline", async () => {
   await publisherFor(send)({ roomId: "r", version: 4 });
   expect(deadline.mock.calls).toEqual([[1500], [1500]]);
 });
+
+it("treats HTTP 422 Missing messages partition as a transient recoverable outage (never permanent/auth) and succeeds once 202 returns (GH-81 Phase A)", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const deadline = vi.spyOn(AbortSignal, "timeout");
+  let status = 422;
+  const send = vi.fn(async () => new Response(
+    status === 422 ? JSON.stringify({ message: "UnprocessableEntity: Missing messages partition" }) : null,
+    { status },
+  ));
+  const publish = createSupabasePublisher("https://exampleproject.supabase.co", "synthetic-key", send as unknown as typeof fetch);
+  const hint = { roomId: "synthetic-room", version: 1 };
+
+  // First attempt: HTTP 422 is NOT permanent (413) and NOT authorization (401/403); no immediate in-call retry.
+  const thrown = await publish(hint).catch(error => error);
+  expect(thrown).toBeInstanceOf(Error);
+  expect(thrown.message).toBe("Realtime broadcast failed (422)");
+  expect(thrown).not.toBeInstanceOf(PermanentPublicationError);
+  expect(thrown).not.toBeInstanceOf(PublicationAuthorizationError);
+  expect(thrown).not.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(deadline).toHaveBeenCalledWith(1500);
+  // Raw 422 body and secret never leak into logs.
+  expect(warn.mock.calls.flat().join(" ")).not.toMatch(/synthetic-key|synthetic-room|Missing messages partition/);
+  expect(err).not.toHaveBeenCalled();
+
+  // During the unchanged 5 s outage cooldown, callers defer without hitting the provider again.
+  await expect(publish(hint)).rejects.toBeInstanceOf(PublicationDeferredError);
+  expect(send).toHaveBeenCalledTimes(1);
+
+  // After the cooldown elapses and the partition exists (HTTP 202), publishing succeeds cleanly.
+  status = 202;
+  clock.mockReturnValue(15_001);
+  await expect(publish(hint)).resolves.toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(2);
+});

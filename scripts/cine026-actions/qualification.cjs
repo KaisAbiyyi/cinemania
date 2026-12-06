@@ -649,7 +649,9 @@ function summarize(evidence) {
       ". Cold-path recovery: " + evidence.coverage.coldPathRecovery + " (not measured in this run)."] : []),
     ...(evidence.mode === "cold-start-probe" && evidence.probe ? ["Probe: " + evidence.probe.verdict + "; cold first " + evidence.probe.coldFirstMs +
       " ms, warm median " + evidence.probe.warmMedianMs + " ms, warm max " + evidence.probe.warmMaxMs + " ms, concurrent max " +
-      evidence.probe.concurrentMaxMs + " ms. Diagnostic only: not Gate A-D acceptance."] : []),
+      evidence.probe.concurrentMaxMs + " ms" +
+      (evidence.probe.partitionMissingCount ? ", partition missing 422: " + evidence.probe.partitionMissingCount : "") +
+      ". Diagnostic only: not Gate A-D acceptance."] : []),
     ...(SCOPES[evidence.mode] ? ["Scope: " + SCOPES[evidence.mode] + " only. The other gates were intentionally not run; this is " +
       "not A-D acceptance on its own (see the aggregate mode)."] : []),
     "", "Evidence contains allowlisted counts and timings only, plus, for a failed Gate B script, an error class and " +
@@ -797,7 +799,9 @@ function decideVerdict(evidence, wasInterrupted) {
     // A diagnostic, not acceptance: Gates A-C must stay NOT RUN and cleanup must be verified.
     if (evidence.gates.D !== "PASS" || !evidence.probe ||
       [evidence.gates.A, evidence.gates.B, evidence.gates.C].some(gate => gate !== "NOT RUN")) return "HOLD";
-    return { COLD_START_REPRODUCED: "COLD-START PROBE REPRODUCED", PER_ROOM_EFFECT_OBSERVED: "COLD-START PROBE COMPLETE: PER-ROOM EFFECT",
+    return { COLD_START_REPRODUCED: "COLD-START PROBE REPRODUCED",
+      COLD_START_PARTITION_MISSING: "COLD-START PROBE: MISSING MESSAGES PARTITION",
+      PER_ROOM_EFFECT_OBSERVED: "COLD-START PROBE COMPLETE: PER-ROOM EFFECT",
       WARM_PATH_NOT_CLEAN: "COLD-START PROBE COMPLETE: WARM PATH NOT CLEAN" }[evidence.probe.verdict] ?? "COLD-START PROBE INCONCLUSIVE";
   }
   // Hosted gates run on a warmed tenant, so a pass is warm-path evidence only and says nothing about cold-path recovery.
