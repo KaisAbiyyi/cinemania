@@ -1,0 +1,2076 @@
+{
+  "schemaVersion": "1.0.0",
+  "generatedAtUtc": "2026-12-06T05:38:00Z",
+  "evaluatedMainSha": "a5211dd63d372ba127d8a74d8189ac15633ae284",
+  "baselineSha": "a7b93e9b44d56ea50bb877ef47660e8bb021d358",
+  "evaluator": {
+    "actor": "Antigravity · Gemini 4 Neon (High)",
+    "session": "aaded91f-8c87-4e69-8e7c-c12e074f0fac",
+    "conflictOfInterestDisclosure": "Same model family (Gemini 4 Neon) implemented CINE-027 (session 20ea9bbc) and performed read-only audit/owner-directed merge on CINE-026. Independent reviewer separate from implementer is required before CINE-029 acceptance."
+  },
+  "verdicts": {
+    "gemini38FlashBenchmarkVerdict": "PARTIAL",
+    "integratedCodebaseQualificationVerdict": "PARTIAL",
+    "overallWeightedMeanAll28": 84.2,
+    "gemini38FlashWeightedMean11": 79.13,
+    "nonFlashWeightedMean17": 87.48
+  },
+  "telemetryAvailability": {
+    "prompts": "NOT RECORDED in durable GitHub/Notion artifacts (only canonical issue contracts and review comments exist).",
+    "toolCallCounts": "NOT RECORDED in durable GitHub/Notion artifacts.",
+    "tokenCostAndWallClockSpeed": "NOT RECORDED — zero invented speed/cost/token stats."
+  },
+  "cohortSummary": [
+    {
+      "cohort": "Gemini 3.8 Flash",
+      "taskCount": 11,
+      "taskIds": [
+        "CINE-001",
+        "CINE-002",
+        "CINE-003",
+        "CINE-004",
+        "CINE-005",
+        "CINE-006",
+        "CINE-007",
+        "CINE-011",
+        "CINE-012",
+        "CINE-017",
+        "CINE-020"
+      ],
+      "passCount": 2,
+      "partialCount": 9,
+      "failCount": 0,
+      "meanWeightedScore": 79.13,
+      "meanCorrectness": 78.73,
+      "meanTests": 78.18,
+      "meanArchitectureSecurity": 79.91,
+      "meanPerformance": 81.64,
+      "meanClarity": 79,
+      "meanReviewRounds": 4.64,
+      "meanChangesRequiredRounds": 3.55
+    },
+    {
+      "cohort": "Gemini 4 Hydrogen",
+      "taskCount": 8,
+      "taskIds": [
+        "CINE-008",
+        "CINE-009",
+        "CINE-010",
+        "CINE-013",
+        "CINE-014",
+        "CINE-015",
+        "CINE-016",
+        "CINE-022"
+      ],
+      "passCount": 7,
+      "partialCount": 1,
+      "failCount": 0,
+      "meanWeightedScore": 87.56,
+      "meanCorrectness": 88,
+      "meanTests": 86.5,
+      "meanArchitectureSecurity": 88.5,
+      "meanPerformance": 87.25,
+      "meanClarity": 86.25,
+      "meanReviewRounds": 2.5,
+      "meanChangesRequiredRounds": 1
+    },
+    {
+      "cohort": "Multi-actor (Codex / Claude)",
+      "taskCount": 2,
+      "taskIds": [
+        "CINE-018",
+        "CINE-021"
+      ],
+      "passCount": 0,
+      "partialCount": 2,
+      "failCount": 0,
+      "meanWeightedScore": 85.45,
+      "meanCorrectness": 85,
+      "meanTests": 87,
+      "meanArchitectureSecurity": 85,
+      "meanPerformance": 84,
+      "meanClarity": 86,
+      "meanReviewRounds": 4,
+      "meanChangesRequiredRounds": 2.5
+    },
+    {
+      "cohort": "Claude (Sonnet / Opus 5.5)",
+      "taskCount": 2,
+      "taskIds": [
+        "CINE-019",
+        "CINE-028"
+      ],
+      "passCount": 2,
+      "partialCount": 0,
+      "failCount": 0,
+      "meanWeightedScore": 91.55,
+      "meanCorrectness": 92,
+      "meanTests": 92,
+      "meanArchitectureSecurity": 92,
+      "meanPerformance": 88,
+      "meanClarity": 91,
+      "meanReviewRounds": 2,
+      "meanChangesRequiredRounds": 0.5
+    },
+    {
+      "cohort": "ChatGPT GPT-6",
+      "taskCount": 3,
+      "taskIds": [
+        "CINE-023",
+        "CINE-024",
+        "CINE-025"
+      ],
+      "passCount": 3,
+      "partialCount": 0,
+      "failCount": 0,
+      "meanWeightedScore": 87.2,
+      "meanCorrectness": 87.33,
+      "meanTests": 86.67,
+      "meanArchitectureSecurity": 88,
+      "meanPerformance": 86,
+      "meanClarity": 88,
+      "meanReviewRounds": 2.33,
+      "meanChangesRequiredRounds": 1.33
+    },
+    {
+      "cohort": "Multi-actor (Codex / Claude / Neon)",
+      "taskCount": 1,
+      "taskIds": [
+        "CINE-026"
+      ],
+      "passCount": 0,
+      "partialCount": 1,
+      "failCount": 0,
+      "meanWeightedScore": 81.7,
+      "meanCorrectness": 80,
+      "meanTests": 84,
+      "meanArchitectureSecurity": 84,
+      "meanPerformance": 78,
+      "meanClarity": 82,
+      "meanReviewRounds": 10,
+      "meanChangesRequiredRounds": 8
+    },
+    {
+      "cohort": "Gemini 4 Neon",
+      "taskCount": 1,
+      "taskIds": [
+        "CINE-027"
+      ],
+      "passCount": 1,
+      "partialCount": 0,
+      "failCount": 0,
+      "meanWeightedScore": 89.4,
+      "meanCorrectness": 88,
+      "meanTests": 90,
+      "meanArchitectureSecurity": 90,
+      "meanPerformance": 92,
+      "meanClarity": 90,
+      "meanReviewRounds": 2,
+      "meanChangesRequiredRounds": 1
+    }
+  ],
+  "tasks": [
+    {
+      "taskId": "CINE-001",
+      "issueNumber": 3,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/3",
+      "issueState": "closed",
+      "closedAt": "2026-11-05T10:21:34Z",
+      "issueComments": 9,
+      "phase": "F0",
+      "priority": "P0",
+      "title": "Snapshot existing code and regression baseline",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (session 8ddfdde0)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 33,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/33",
+          "merged": true,
+          "mergedAt": "2026-11-05T10:21:32Z",
+          "baseSha": "a7b93e9b44d56ea50bb877ef47660e8bb021d358",
+          "headSha": "eb45fa01839289272cd476f18b0519aed59e3889",
+          "mergeSha": "9df1fa1a5ed8d35939d3df0f8b75fbbec7462869",
+          "commits": 2,
+          "changedFiles": 1,
+          "additions": 194,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 2,
+        "changedFiles": 1,
+        "additions": 194,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "Bounded AUDIT EVIDENCE PASS (after 2 CHANGES REQUIRED rounds); product install/build remained FAIL/BLOCKED as an authentic audit finding.",
+      "defectsCaughtPreMerge": [
+        "Initial counts wrong (28 pages / 18 APIs / 4 env vs verified 29 / 27 / 5).",
+        "Hallucinated non-existent ReactQueryProvider.tsx and useMediaStore.ts (L-001).",
+        "Broken local/placeholder report links http://CINE-001-baseline-report.md and file:/// (L-002).",
+        "Static guards mislabelled as runtime WORKING; mixed implementor/reviewer provenance (L-003)."
+      ],
+      "claimedVsObserved": "Initial draft claimed 28/18/4 and non-existent architecture files; remediated PR #33 HEAD eb45fa01 matched independent source audit (29/27/5, 0 tests, npm ci ERESOLVE).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 74,
+          "tests": 72,
+          "architectureSecurity": 75,
+          "performance": 80,
+          "clarity": 78
+        },
+        "weightedTotal": 74.5,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-002",
+      "issueNumber": 4,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/4",
+      "issueState": "closed",
+      "closedAt": "2026-11-08T09:32:25Z",
+      "issueComments": 17,
+      "phase": "F0",
+      "priority": "P0",
+      "title": "Upgrade to latest stable Next.js 16.x",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (sessions fce39aaf, 8c86d0d2)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 35,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/35",
+          "merged": true,
+          "mergedAt": "2026-11-05T12:37:36Z",
+          "baseSha": "9df1fa1a5ed8d35939d3df0f8b75fbbec7462869",
+          "headSha": "e8e7e1416831b0fe3cc23ced6b0e24d205d5c464",
+          "mergeSha": "a03cff36b3ce287c3932a27bf500099a732a2d94",
+          "commits": 4,
+          "changedFiles": 13,
+          "additions": 3021,
+          "deletions": 680
+        },
+        {
+          "number": 36,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/36",
+          "merged": true,
+          "mergedAt": "2026-11-08T09:30:29Z",
+          "baseSha": "a03cff36b3ce287c3932a27bf500099a732a2d94",
+          "headSha": "33ea14896871f06383fe79db28e5dfd870a2dc68",
+          "mergeSha": "2d3df29621a68d0d74c10caa1504cdd7ff642295",
+          "commits": 5,
+          "changedFiles": 12,
+          "additions": 1882,
+          "deletions": 118
+        }
+      ],
+      "totals": {
+        "commits": 9,
+        "changedFiles": 25,
+        "additions": 4903,
+        "deletions": 798
+      },
+      "substantiveReviewRounds": 9,
+      "changesRequiredRounds": 8,
+      "reviewerVerdict": "BOUNDED TECHNICAL PASS for Next.js 16.4.5 code & post-upgrade harness; closed with owner baseline Next15-vs-Next16 visual parity waiver.",
+      "defectsCaughtPreMerge": [
+        "Missing @typescript-eslint/* lint rules in eslint.config.mjs (L-006).",
+        "Broad engines.node >=20.9.0 allowed Vercel to pick Node 26.x instead of pinned 24.x (L-008).",
+        "Initial screenshots captured loading skeletons, failed search error, and broken poster icons while receipt claimed loaded cards (L-011, L-014).",
+        "Reported 1920x1080 viewport vs actual 1440x900 PNG; NonExistentQuery returned Inception; mock_tmdb.cjs initially uncommitted (L-014)."
+      ],
+      "claimedVsObserved": "Code migration to Next.js 16.4.5 + DayPicker v9 + ESLint 9 was sound, but visual/HTTP evidence had repeated claimed-vs-observed mismatches across 9 review rounds; Next15 baseline comparison remained BLOCKED/waived by owner.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 72,
+          "tests": 62,
+          "architectureSecurity": 78,
+          "performance": 78,
+          "clarity": 65
+        },
+        "weightedTotal": 70.95,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-003",
+      "issueNumber": 5,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/5",
+      "issueState": "closed",
+      "closedAt": "2026-11-08T09:31:11Z",
+      "issueComments": 8,
+      "phase": "F0",
+      "priority": "P0",
+      "title": "Standardize package manager and reproducibility",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 34,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/34",
+          "merged": true,
+          "mergedAt": "2026-11-08T09:31:09Z",
+          "baseSha": "a03cff36b3ce287c3932a27bf500099a732a2d94",
+          "headSha": "e6c3a1f69f223eeb30e6a6d9eb79dfe5dd1164da",
+          "mergeSha": "b1a47e0f9f97767ad4a2599349d85241f17feb48",
+          "commits": 1,
+          "changedFiles": 4,
+          "additions": 128,
+          "deletions": 1357
+        }
+      ],
+      "totals": {
+        "commits": 1,
+        "changedFiles": 4,
+        "additions": 128,
+        "deletions": 1357
+      },
+      "substantiveReviewRounds": 5,
+      "changesRequiredRounds": 4,
+      "reviewerVerdict": "Bounded toolchain TECHNICAL PASS at e6c3a1f6; separate npm audit release-security hold preserved (17 advisories / 2 high prod at the time).",
+      "defectsCaughtPreMerge": [
+        "Parallel lockfile drift with CINE-002 required serial rebase onto merged main (L-006, L-009, L-013).",
+        "Vercel dashboard override ran bun install despite bun.lock deletion; fixed via owner-approved settings + vercel.json (L-010, L-011).",
+        "Stale PR description after rebase left outdated Node 20/override notes (L-015)."
+      ],
+      "claimedVsObserved": "Early cloud build green log was cited as npm proof when Vercel actually executed bun install; fixed and independently verified as npm ci on Node 24 in deployment dpl_GydmSZgTZtyRdQvVRSAkWBQspak3.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 80,
+          "tests": 76,
+          "architectureSecurity": 78,
+          "performance": 80,
+          "clarity": 72
+        },
+        "weightedTotal": 78.2,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-004",
+      "issueNumber": 6,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/6",
+      "issueState": "closed",
+      "closedAt": "2026-11-08T10:41:47Z",
+      "issueComments": 6,
+      "phase": "F0",
+      "priority": "P0",
+      "title": "Testing and CI foundation",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (session 5a9dd694)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 38,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/38",
+          "merged": true,
+          "mergedAt": "2026-11-08T10:41:45Z",
+          "baseSha": "b1a47e0f9f97767ad4a2599349d85241f17feb48",
+          "headSha": "8ce4ce1f92c327b4847d78ea5b17dc1b61986d8c",
+          "mergeSha": "30195a55e970416b416927170c1ade6782e13639",
+          "commits": 2,
+          "changedFiles": 19,
+          "additions": 3422,
+          "deletions": 82
+        }
+      ],
+      "totals": {
+        "commits": 2,
+        "changedFiles": 19,
+        "additions": 3422,
+        "deletions": 82
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "BOUNDED TECHNICAL PASS at revision 2 (8ce4ce1f), 5/5 hosted CI jobs green; deliberate red-CI mutation proof accepted.",
+      "defectsCaughtPreMerge": [
+        "Revision 1 left two acceptance assertions unproven (red-CI verification and test harness strictness); resolved in revision 2."
+      ],
+      "claimedVsObserved": "Matched after 1 remediation round; Vitest unit/integration, Playwright offline smoke, mutation test, and GitHub Actions CI still run green on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 86,
+          "tests": 88,
+          "architectureSecurity": 84,
+          "performance": 82,
+          "clarity": 84
+        },
+        "weightedTotal": 85.6,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-005",
+      "issueNumber": 7,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/7",
+      "issueState": "closed",
+      "closedAt": "2026-11-11T13:39:17Z",
+      "issueComments": 6,
+      "phase": "F0",
+      "priority": "P1",
+      "title": "README, architecture decision and developer onboarding",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (sessions b19150f0, ae1ed690)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 37,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/37",
+          "merged": true,
+          "mergedAt": "2026-11-11T13:39:15Z",
+          "baseSha": "dcbdfd69b2f73132b7f6adbf8a0dd7b3c5688d9a",
+          "headSha": "3f93456114723488a4adf5dad53ed77aeeb89066",
+          "mergeSha": "e2a77aad70fb1f1e2a9e233aa31f7c82d7218cc4",
+          "commits": 4,
+          "changedFiles": 9,
+          "additions": 1506,
+          "deletions": 20
+        }
+      ],
+      "totals": {
+        "commits": 4,
+        "changedFiles": 9,
+        "additions": 1506,
+        "deletions": 20
+      },
+      "substantiveReviewRounds": 4,
+      "changesRequiredRounds": 3,
+      "reviewerVerdict": "READY FOR OWNER MERGE at revision 4 (3f934561), 5/5 hosted CI PASS.",
+      "defectsCaughtPreMerge": [
+        "Initial offline network guard only patched node:http/https, missing Node 24 Undici globalThis.fetch (L-029).",
+        "Next.js production server auto-loaded workspace .env* unless isolated in disposable tmpdir (L-029).",
+        "Negative secret-omission test lacked mutational sensitivity control (L-031) and fetch 3xx redirect escape guard (L-032)."
+      ],
+      "claimedVsObserved": "Early claims of universal offline hermetic isolation were overbroad; narrowed and hardened with mutational control and manual redirect inspection by revision 4.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 80,
+          "tests": 78,
+          "architectureSecurity": 78,
+          "performance": 82,
+          "clarity": 84
+        },
+        "weightedTotal": 79.5,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-006",
+      "issueNumber": 8,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/8",
+      "issueState": "closed",
+      "closedAt": "2026-11-09T15:58:55Z",
+      "issueComments": 5,
+      "phase": "F1",
+      "priority": "P0",
+      "title": "TMDB server-only client and credentials hardening",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (session b287e3bb)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 39,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/39",
+          "merged": true,
+          "mergedAt": "2026-11-09T15:58:54Z",
+          "baseSha": "30195a55e970416b416927170c1ade6782e13639",
+          "headSha": "22ffdb9a981f6c4ec41fccff965e1d46cc2c71e2",
+          "mergeSha": "dcbdfd69b2f73132b7f6adbf8a0dd7b3c5688d9a",
+          "commits": 3,
+          "changedFiles": 11,
+          "additions": 903,
+          "deletions": 15
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 11,
+        "additions": 903,
+        "deletions": 15
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "PASS at revision 3 (22ffdb9a), CI 42643363110 PASS.",
+      "defectsCaughtPreMerge": [
+        "Initial client did not pin maxRedirects: 0 per request or block caller baseURL/token header overrides.",
+        "Build-tied client bundle secret scan gate needed tightening before final PASS."
+      ],
+      "claimedVsObserved": "Matched at revision 3; build-tied bundle-secret-scan gate remains active and independently verified (54 chunks, 0 leaks, 3/3 synthetic detection) on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 84,
+          "tests": 84,
+          "architectureSecurity": 86,
+          "performance": 84,
+          "clarity": 82
+        },
+        "weightedTotal": 84.3,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-007",
+      "issueNumber": 9,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/9",
+      "issueState": "closed",
+      "closedAt": "2026-11-12T00:58:42Z",
+      "issueComments": 5,
+      "phase": "F1",
+      "priority": "P0",
+      "title": "Typed discover/search API contracts and input guards",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (session 2eef6d2a)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 41,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/41",
+          "merged": true,
+          "mergedAt": "2026-11-12T00:58:41Z",
+          "baseSha": "e248b270928746eec81c73608c8a33b592f94319",
+          "headSha": "3caaa18cf704a2cdbaaebb289756ff69af8f5567",
+          "mergeSha": "74968c93c597f26e84f898e757d4a51cd2443176",
+          "commits": 3,
+          "changedFiles": 13,
+          "additions": 1791,
+          "deletions": 199
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 13,
+        "additions": 1791,
+        "deletions": 199
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "PASS at revision 3 (3caaa18c).",
+      "defectsCaughtPreMerge": [
+        "Empty-string filter parameters needed normalization to avoid breaking FilterProvider/FilterContainer UI requests.",
+        "Post-merge interaction with legacy include_adults client parameter surfaced during CINE-012 rebase (L-037)."
+      ],
+      "claimedVsObserved": "Matched at revision 3; minor client param alias mismatch (include_adults vs include_adult) was caught and normalized cleanly downstream in CINE-012.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 82,
+          "tests": 84,
+          "architectureSecurity": 86,
+          "performance": 84,
+          "clarity": 82
+        },
+        "weightedTotal": 83.5,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-008",
+      "issueNumber": 10,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/10",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T06:48:53Z",
+      "issueComments": 8,
+      "phase": "F1",
+      "priority": "P1",
+      "title": "Server data caching and request deduplication",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (High) (session f93bee41; remediation receipt self-labeled \"Gemini 3.1 Pro\")",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 43,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/43",
+          "merged": true,
+          "mergedAt": "2026-11-13T18:20:01Z",
+          "baseSha": "6ffef845eb29f21c4922ba06809433b02976fbcd",
+          "headSha": "16dee2f990d714bae7109910fdd8c80d984b4998",
+          "mergeSha": "47052da8d4ae1a8b581592e3daea3ba23b13183c",
+          "commits": 4,
+          "changedFiles": 35,
+          "additions": 2446,
+          "deletions": 565
+        }
+      ],
+      "totals": {
+        "commits": 4,
+        "changedFiles": 35,
+        "additions": 2446,
+        "deletions": 565
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 0,
+      "reviewerVerdict": "READY FOR OWNER MERGE DECISION at 16dee2f9 (1 P2 follow-up on 503 overload normalization cleanly resolved).",
+      "defectsCaughtPreMerge": [
+        "P2: CacheConcurrencyLimitError needed explicit HTTP 503 normalization; resolved in commit 16dee2f9.",
+        "Minor provenance drift: session f93bee41 claimed as Gemini 4 Hydrogen (High) then wrote \"Gemini 3.1 Pro\" in remediation receipt."
+      ],
+      "claimedVsObserved": "Matched closely; local 150-request microbenchmark honestly labeled as mocked local benchmark (not production Vercel latency) and independently reproduced on a5211dd6 (150->2 upstream calls, p95 16.87ms->0.78ms).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 90,
+          "tests": 88,
+          "architectureSecurity": 90,
+          "performance": 90,
+          "clarity": 82
+        },
+        "weightedTotal": 89.1,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-009",
+      "issueNumber": 11,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/11",
+      "issueState": "closed",
+      "closedAt": "2026-11-14T06:21:30Z",
+      "issueComments": 10,
+      "phase": "F1",
+      "priority": "P1",
+      "title": "App Router rendering and metadata optimization",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session a36e0502)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 46,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/46",
+          "merged": true,
+          "mergedAt": "2026-11-14T06:17:07Z",
+          "baseSha": "06f94893cc7cedd3c9af526a4d9131d5971c20a3",
+          "headSha": "b8bbf2cfaf5a330f770c8019cb0c43f0d9c5e223",
+          "mergeSha": "5bce88dfc4807439a3db64058ba4e7943809f309",
+          "commits": 4,
+          "changedFiles": 59,
+          "additions": 2593,
+          "deletions": 753
+        }
+      ],
+      "totals": {
+        "commits": 4,
+        "changedFiles": 59,
+        "additions": 2593,
+        "deletions": 753
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "READY FOR OWNER MERGE DECISION at b8bbf2cf; 5/5 PR & push CI PASS.",
+      "defectsCaughtPreMerge": [
+        "4 P2 metadata/SEO/hydration edge cases in review 1, plus 1 confirmed P2 UTC day-rollover edge case in review 2; all closed by b8bbf2cf."
+      ],
+      "claimedVsObserved": "Matched at final HEAD; production NEXT_PUBLIC_SITE_URL live crawl gate appropriately deferred to CINE-028.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 86,
+          "tests": 86,
+          "architectureSecurity": 88,
+          "performance": 88,
+          "clarity": 86
+        },
+        "weightedTotal": 86.6,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-010",
+      "issueNumber": 12,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/12",
+      "issueState": "closed",
+      "closedAt": "2026-11-14T09:41:49Z",
+      "issueComments": 6,
+      "phase": "F1",
+      "priority": "P1",
+      "title": "Discovery and filter regression certification",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session b15d63da)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 48,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/48",
+          "merged": true,
+          "mergedAt": "2026-11-14T09:41:48Z",
+          "baseSha": "6117028e242b60d172511fbb545574cc45d6f5bf",
+          "headSha": "cca21c695b86f1d804f785600d7824bfb874bfd5",
+          "mergeSha": "ed17ca06c47da8d70e18006f9f87465469ac8335",
+          "commits": 3,
+          "changedFiles": 40,
+          "additions": 3326,
+          "deletions": 561
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 40,
+        "additions": 3326,
+        "deletions": 561
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "SOURCE PASS; READY FOR OWNER MERGE at cca21c69.",
+      "defectsCaughtPreMerge": [
+        "P2 URL date-mode and cleared-date persistence regression on TV First Air Date filters; fixed and regression-tested."
+      ],
+      "claimedVsObserved": "Matched; certification E2E and unit tests remain green on main a5211dd6 (and caught a real global staleTime regression during CINE-027, L-027C).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 90,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 88
+        },
+        "weightedTotal": 88.3,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-011",
+      "issueNumber": 13,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/13",
+      "issueState": "closed",
+      "closedAt": "2026-11-11T13:40:30Z",
+      "issueComments": 9,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Realtime and persistence architecture ADR",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (session ae1ed690)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 40,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/40",
+          "merged": true,
+          "mergedAt": "2026-11-11T13:40:28Z",
+          "baseSha": "dcbdfd69b2f73132b7f6adbf8a0dd7b3c5688d9a",
+          "headSha": "2ac81cb6e289c5a90c0cacd3315c3240caabe280",
+          "mergeSha": "e248b270928746eec81c73608c8a33b592f94319",
+          "commits": 8,
+          "changedFiles": 2,
+          "additions": 1568,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 8,
+        "changedFiles": 2,
+        "additions": 1568,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 8,
+      "changesRequiredRounds": 7,
+      "reviewerVerdict": "MODEL/ADR ACCEPTED at revision 8 (2ac81cb6) with live Postgres/Realtime proofs explicitly transferred to CINE-012/018.",
+      "defectsCaughtPreMerge": [
+        "ADR prematurely marked Accepted instead of Proposed.",
+        "JWT capability iat/exp used JS milliseconds instead of RFC 7519 seconds (L-027).",
+        "Topic mismatch room:${room_code} vs canonical room:${room_id} breaking RLS (L-028).",
+        "Broadcast deny policy omitted AS RESTRICTIVE, allowing permissive OR bypass (L-033).",
+        "SECURITY DEFINER helper accepted caller target_user_id creating cross-room membership enumeration oracle (L-034).",
+        "Synchronous subscriber event dispatch risked aborting DB transactions (L-030)."
+      ],
+      "claimedVsObserved": "Required 8 review rounds to eliminate major security/protocol flaws in ADR-003 and POC; final ADR design proved durable through CINE-012..028, while live broker proof was formally deferred to CINE-012/018.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 68,
+          "tests": 70,
+          "architectureSecurity": 66,
+          "performance": 78,
+          "clarity": 78
+        },
+        "weightedTotal": 69.6,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-012",
+      "issueNumber": 14,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/14",
+      "issueState": "closed",
+      "closedAt": "2026-11-13T13:09:45Z",
+      "issueComments": 13,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Authoritative room schema, state machine and migrations",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (High) (session 2eef6d2a)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 42,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/42",
+          "merged": true,
+          "mergedAt": "2026-11-13T13:08:56Z",
+          "baseSha": "74968c93c597f26e84f898e757d4a51cd2443176",
+          "headSha": "1e74c1bd816eebe00cc17fcf43d94fda8eb4e64c",
+          "mergeSha": "6ffef845eb29f21c4922ba06809433b02976fbcd",
+          "commits": 12,
+          "changedFiles": 23,
+          "additions": 5696,
+          "deletions": 3
+        }
+      ],
+      "totals": {
+        "commits": 12,
+        "changedFiles": 23,
+        "additions": 5696,
+        "deletions": 3
+      },
+      "substantiveReviewRounds": 11,
+      "changesRequiredRounds": 9,
+      "reviewerVerdict": "FINAL PASS at revision 12 (1e74c1bd) with live Supabase PG 17.11 disposable-schema qualification.",
+      "defectsCaughtPreMerge": [
+        "SQLite 0/1 boolean literals failed strict PostgreSQL boolean typing (L-036).",
+        "SET ROLE inside pooled test leaked lowered role across subsequent queries (L-035).",
+        "Search_path fallthrough risked dropping public tables during disposable schema DDL (L-038).",
+        "Multiple DDL/constraint/lock-blocker probe revisions required before clean live PG qualification."
+      ],
+      "claimedVsObserved": "Delivered durable 001 schema & state machine (verified again in CINE-028 and our clean PG18 rehearsal), but required 11 substantive review rounds (highest single-PR review count in the repo).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 72,
+          "tests": 74,
+          "architectureSecurity": 76,
+          "performance": 78,
+          "clarity": 74
+        },
+        "weightedTotal": 74,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-013",
+      "issueNumber": 15,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/15",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T06:48:58Z",
+      "issueComments": 7,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Anonymous guest identity and capabilities",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (High) (session f93bee41; remediation receipt self-labeled \"Gemini 3.1 Pro\")",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 44,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/44",
+          "merged": true,
+          "mergedAt": "2026-11-13T18:20:46Z",
+          "baseSha": "6ffef845eb29f21c4922ba06809433b02976fbcd",
+          "headSha": "feef057dd1ce660fd6ea1e93acf0c59cddbf83c8",
+          "mergeSha": "06f94893cc7cedd3c9af526a4d9131d5971c20a3",
+          "commits": 3,
+          "changedFiles": 19,
+          "additions": 2929,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 19,
+        "additions": 2929,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "CODE REVIEW CLEAN + author-reported live PG PASS at feef057d; production rollout gated to CINE-028.",
+      "defectsCaughtPreMerge": [
+        "CAS rotateGeneration hardening required in review 1; live Postgres qualification initially BLOCKED until completed in revision 2.",
+        "Minor provenance drift: session f93bee41 wrote \"Gemini 3.1 Pro\" on remediation receipt."
+      ],
+      "claimedVsObserved": "Matched; HMAC room-bound HttpOnly cookies and fail-closed CAPABILITY_SECRET_MISSING independently verified in our clean production negative test.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 86,
+          "tests": 84,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 80
+        },
+        "weightedTotal": 85.6,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-014",
+      "issueNumber": 16,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/16",
+      "issueState": "closed",
+      "closedAt": "2026-11-14T06:17:49Z",
+      "issueComments": 9,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Room create/join/code and capacity API",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session a36e0502; early receipt self-labeled \"Gemini 3.1 Pro\")",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 45,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/45",
+          "merged": true,
+          "mergedAt": "2026-11-14T06:17:48Z",
+          "baseSha": "06f94893cc7cedd3c9af526a4d9131d5971c20a3",
+          "headSha": "694e0af26e36d511201436c3e63a0a2a4924d34c",
+          "mergeSha": "6117028e242b60d172511fbb545574cc45d6f5bf",
+          "commits": 3,
+          "changedFiles": 16,
+          "additions": 3766,
+          "deletions": 329
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 16,
+        "additions": 3766,
+        "deletions": 329
+      },
+      "substantiveReviewRounds": 4,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "FINAL PASS at 694e0af2 after genuine PostgreSQL SQLSTATE 23505 savepoint race proof.",
+      "defectsCaughtPreMerge": [
+        "Review 1 flagged security/correctness fixes; supplemental deep review caught that live PG 23505 collision-recovery test was not exercising genuine post-precheck savepoint path until fixed in 694e0af2."
+      ],
+      "claimedVsObserved": "Initial claimed live 23505 qualification was overturned by supplemental deep review and then genuinely proven in 694e0af2.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 84,
+          "tests": 80,
+          "architectureSecurity": 86,
+          "performance": 86,
+          "clarity": 82
+        },
+        "weightedTotal": 83.5,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-015",
+      "issueNumber": 17,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/17",
+      "issueState": "closed",
+      "closedAt": "2026-11-14T09:40:50Z",
+      "issueComments": 3,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Lobby roster, host control and round roster freeze",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session b15d63da)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 47,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/47",
+          "merged": true,
+          "mergedAt": "2026-11-14T09:40:49Z",
+          "baseSha": "6117028e242b60d172511fbb545574cc45d6f5bf",
+          "headSha": "7d7b965d738de9b22852894d238d855cab5e897b",
+          "mergeSha": "c4f20977d4a2288802a86b89dea5b04265dbd788",
+          "commits": 1,
+          "changedFiles": 18,
+          "additions": 2671,
+          "deletions": 44
+        }
+      ],
+      "totals": {
+        "commits": 1,
+        "changedFiles": 18,
+        "additions": 2671,
+        "deletions": 44
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 0,
+      "reviewerVerdict": "FIRST-PASS SOURCE / EXACT-HEAD CI PASS at 7d7b965d (1 commit, 0 blocking findings).",
+      "defectsCaughtPreMerge": [
+        "Zero pre-merge blocking defects.",
+        "Post-merge latent flake observed once in CINE-019 CI: ORDER BY joined_at, participant_id same-ms tie-break (L-CINE019-9)."
+      ],
+      "claimedVsObserved": "Clean single-commit delivery with accurate boundary disclosure (ACTIVE frozen roster awaiting CINE-016 20-card deck).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 92,
+          "tests": 88,
+          "architectureSecurity": 90,
+          "performance": 88,
+          "clarity": 92
+        },
+        "weightedTotal": 90.2,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-016",
+      "issueNumber": 18,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/18",
+      "issueState": "closed",
+      "closedAt": "2026-11-14T11:38:48Z",
+      "issueComments": 6,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Deterministic room movie deck and common filters",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session 9a4654f2)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 49,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/49",
+          "merged": true,
+          "mergedAt": "2026-11-14T11:38:47Z",
+          "baseSha": "ed17ca06c47da8d70e18006f9f87465469ac8335",
+          "headSha": "293697f582b758b4c657005324835646f93d1fce",
+          "mergeSha": "7ba0e706048d39c6269b48a6ef65b25ed2e9d85c",
+          "commits": 2,
+          "changedFiles": 22,
+          "additions": 4405,
+          "deletions": 77
+        }
+      ],
+      "totals": {
+        "commits": 2,
+        "changedFiles": 22,
+        "additions": 4405,
+        "deletions": 77
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "SOURCE PASS at revision 2 (293697f5); 2 P2 correctness findings closed cleanly.",
+      "defectsCaughtPreMerge": [
+        "Two confirmed P2 correctness findings in PR #49 review 1; resolved in 1 follow-up commit (293697f5)."
+      ],
+      "claimedVsObserved": "Matched; deterministic 20-card deck and filters verified in unit/integration/E2E on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 86,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 88
+        },
+        "weightedTotal": 87.3,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-017",
+      "issueNumber": 19,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/19",
+      "issueState": "closed",
+      "closedAt": "2026-11-16T12:49:34Z",
+      "issueComments": 10,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Unanimous matching algorithm and immutable votes",
+      "primaryModel": "Gemini 3.8 Flash -> Codex gpt-6.1-terra (handoff)",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Initial: Antigravity · Gemini 3.8 Flash (session 3ab4b2e6); Final remediation: Codex gpt-6.1-terra (epoch cine-017-terra)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 50,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/50",
+          "merged": true,
+          "mergedAt": "2026-11-16T12:49:32Z",
+          "baseSha": "7ba0e706048d39c6269b48a6ef65b25ed2e9d85c",
+          "headSha": "c5c92032d88de660a48e1319fbf207ffe0a1c362",
+          "mergeSha": "9cab9add902765f563619eb54e7532ac64cc09fd",
+          "commits": 3,
+          "changedFiles": 18,
+          "additions": 4758,
+          "deletions": 419
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 18,
+        "additions": 4758,
+        "deletions": 419
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "CHANGES REQUIRED on Gemini 3.8 Flash HEAD 0e8e8252; FINAL PASS by Sol High after Codex gpt-6.1-terra remediation at c5c92032.",
+      "defectsCaughtPreMerge": [
+        "Blocking vote-authority review findings on Gemini 3.8 Flash candidate 0e8e8252 triggered owner-directed coordination fence & handoff to Codex gpt-6.1-terra."
+      ],
+      "claimedVsObserved": "Gemini 3.8 Flash delivered core engine and tests, but could not close the PR before owner-directed takeover; final merged engine is solid and passes 5-browser unanimous & exhaustion E2E on a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 78,
+          "tests": 82,
+          "architectureSecurity": 82,
+          "performance": 84,
+          "clarity": 80
+        },
+        "weightedTotal": 80.5,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-018",
+      "issueNumber": 20,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/20",
+      "issueState": "closed",
+      "closedAt": "2026-11-19T03:31:51Z",
+      "issueComments": 38,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Real-time event publication, ordering and authorization",
+      "primaryModel": "Multi-actor (Codex Terra -> Codex GPT-6 -> Claude Sonnet 5.5)",
+      "modelCohort": "Multi-actor (Codex / Claude)",
+      "actors": "Codex Terra -> Codex GPT-6 -> Claude Code · Claude Sonnet 5.5 (epoch6 qualification & harness fix)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 51,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/51",
+          "merged": true,
+          "mergedAt": "2026-11-19T03:31:04Z",
+          "baseSha": "80c1464aca698712c7f283ff2e97d70fca25acbf",
+          "headSha": "cfc9187a5db9aed5bbba78b8f5acef19eeb703f1",
+          "mergeSha": "0e94924aabca1f8bf4af205832f7074f2c5c56c7",
+          "commits": 14,
+          "changedFiles": 45,
+          "additions": 1999,
+          "deletions": 118
+        }
+      ],
+      "totals": {
+        "commits": 14,
+        "changedFiles": 45,
+        "additions": 1999,
+        "deletions": 118
+      },
+      "substantiveReviewRounds": 6,
+      "changesRequiredRounds": 4,
+      "reviewerVerdict": "PASS at cfc9187a after epoch6 independent native qualification (13/14 post-fix hosted runs PASS; 1 unexplained missed hint preserved).",
+      "defectsCaughtPreMerge": [
+        "Earlier Codex run read persisted ALLOW_DESTRUCTIVE_PG_TESTS=true from owner .env.test.local without current consent (recorded permanently as incident #6945314414).",
+        "Initial private trace redaction missed a credential suffix (public artifact scan 0 matches; owner notified).",
+        "Supabase anon default EXECUTE and service_role sequence UPDATE exceeded canonical grants; fixed in migration 005.",
+        "Hosted Realtime closed private channel at ~59.7s JWT expiry (L-005); fixed in epoch6."
+      ],
+      "claimedVsObserved": "Complex real-world distributed realtime milestone with honest incident logging; epoch6 by Claude Sonnet 5.5 proved JWT expiry via direct synthetic experiment and closed all merge gates.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 82,
+          "tests": 84,
+          "architectureSecurity": 78,
+          "performance": 82,
+          "clarity": 84
+        },
+        "weightedTotal": 81.8,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-019",
+      "issueNumber": 21,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/21",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T06:49:01Z",
+      "issueComments": 13,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Reconnect, concurrent actions and idempotency resilience",
+      "primaryModel": "Claude Sonnet 5.5",
+      "modelCohort": "Claude (Sonnet / Opus 5.5)",
+      "actors": "Claude Code · Claude Sonnet 5.5 (worktree cine-019-realtime-reconnect-1f96d8)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 55,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/55",
+          "merged": true,
+          "mergedAt": "2026-11-19T08:32:30Z",
+          "baseSha": "0e94924aabca1f8bf4af205832f7074f2c5c56c7",
+          "headSha": "5cd07c970a5e9cb0fc2bff13301e49e7b281fc96",
+          "mergeSha": "30debdf1315cd34565e34d73a8e98a1d1ffdd2d0",
+          "commits": 15,
+          "changedFiles": 10,
+          "additions": 2829,
+          "deletions": 51
+        }
+      ],
+      "totals": {
+        "commits": 15,
+        "changedFiles": 10,
+        "additions": 2829,
+        "deletions": 51
+      },
+      "substantiveReviewRounds": 1,
+      "changesRequiredRounds": 0,
+      "reviewerVerdict": "PASS (reclaim hosted qualification A..J PASS at 5cd07c97; caveat disclosed: reviewers were fresh sessions of same model family spawned by implementer).",
+      "defectsCaughtPreMerge": [
+        "Discovered and fixed 4 real transport bugs via chaos proxy (setAuth early channel close L-CINE019-1, realtime-js stale leave flap L-CINE019-2, GoTrue visibilitychange leak L-CINE019-3, clock-skew rotation storm L-CINE019-4).",
+        "Discovered staging 15-session pooler cap (EMAXCONNSESSION, L-CINE019-7); documented pool clamp."
+      ],
+      "claimedVsObserved": "High engineering rigor and transparent disclosure that reviewers were same-family fresh sessions rather than separate governance reviewer.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 92,
+          "tests": 92,
+          "architectureSecurity": 90,
+          "performance": 88,
+          "clarity": 88
+        },
+        "weightedTotal": 91,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-020",
+      "issueNumber": 22,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/22",
+      "issueState": "closed",
+      "closedAt": "2026-11-19T12:05:21Z",
+      "issueComments": 7,
+      "phase": "F2",
+      "priority": "P1",
+      "title": "Finish states: no match, disconnect, host loss and expiry",
+      "primaryModel": "Gemini 3.8 Flash",
+      "modelCohort": "Gemini 3.8 Flash",
+      "actors": "Antigravity · Gemini 3.8 Flash (session 245499cc; Epoch 2 reclaim after 10-min Codex claim)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 56,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/56",
+          "merged": true,
+          "mergedAt": "2026-11-19T12:04:48Z",
+          "baseSha": "f3cf2d1ebe33f99f5b42a2364df6d44bfe6bc384",
+          "headSha": "0673d11d481677286230892398a00049e667581c",
+          "mergeSha": "c55b984a6376fae01754941f6d0761bd693d287e",
+          "commits": 6,
+          "changedFiles": 19,
+          "additions": 5973,
+          "deletions": 170
+        }
+      ],
+      "totals": {
+        "commits": 6,
+        "changedFiles": 19,
+        "additions": 5973,
+        "deletions": 170
+      },
+      "substantiveReviewRounds": 1,
+      "changesRequiredRounds": 0,
+      "reviewerVerdict": "PASS at 0673d11d (remediation of retry snapshot defaults & scoped RoomExpiryWorker cleanup verified on local GH-52 PG).",
+      "defectsCaughtPreMerge": [
+        "Review at d13e6c9 caught idempotent retry snapshot returning empty defaults (409 FROZEN_ROSTER_MISSING); fixed at dfa69e61 (L-CINE020-3).",
+        "Added roomIds scoping to RoomExpiryWorker so synthetic tests do not sweep unrelated seed rooms (L-CINE020-2)."
+      ],
+      "claimedVsObserved": "Best Gemini 3.8 Flash execution in the project: proactively applied prior Learning Log lessons, zero evidence fabrication, full local PG + Playwright E2E green on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 90,
+          "tests": 90,
+          "architectureSecurity": 90,
+          "performance": 88,
+          "clarity": 90
+        },
+        "weightedTotal": 89.8,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-021",
+      "issueNumber": 23,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/23",
+      "issueState": "closed",
+      "closedAt": "2026-11-19T10:50:09Z",
+      "issueComments": 21,
+      "phase": "F2",
+      "priority": "P0",
+      "title": "Abuse prevention, privacy and security acceptance",
+      "primaryModel": "Codex GPT-6 -> Claude Sonnet 5.5 (takeover)",
+      "modelCohort": "Multi-actor (Codex / Claude)",
+      "actors": "Initial: Codex GPT-6 (01a1f24c); Takeover epoch 3: Claude Code · Claude Sonnet 5.5 (cine-021-security-takeover-f9d9e4)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 54,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/54",
+          "merged": true,
+          "mergedAt": "2026-11-19T10:50:07Z",
+          "baseSha": "30debdf1315cd34565e34d73a8e98a1d1ffdd2d0",
+          "headSha": "0455b9024fda198a99f907bdfd75926b40f5e94e",
+          "mergeSha": "f3cf2d1ebe33f99f5b42a2364df6d44bfe6bc384",
+          "commits": 8,
+          "changedFiles": 60,
+          "additions": 2335,
+          "deletions": 251
+        }
+      ],
+      "totals": {
+        "commits": 8,
+        "changedFiles": 60,
+        "additions": 2335,
+        "deletions": 251
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "PASS at 0455b902 (hosted RLS + cleanup 0 + post-merge main CI 44509310268 PASS).",
+      "defectsCaughtPreMerge": [
+        "Geolocation provider error exposed credential in error config; replaced with fixed diagnostics.",
+        "Legacy Zod 3 options and relocated RLS helper caught in independent review.",
+        "Integrated review caught browser wake shortening Retry-After and snapshot fetch discarding it; fixed at f108be6."
+      ],
+      "claimedVsObserved": "Strong security controls verified in our clean negative tests (CSRF 403, secret redaction); required epoch-3 takeover from Codex to Claude Sonnet 5.5 to close integration defects.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 90,
+          "architectureSecurity": 92,
+          "performance": 86,
+          "clarity": 88
+        },
+        "weightedTotal": 89.1,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-022",
+      "issueNumber": 24,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/24",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T07:48:52Z",
+      "issueComments": 7,
+      "phase": "F3",
+      "priority": "P1",
+      "title": "Gemini-owned visual direction and interaction contract",
+      "primaryModel": "Gemini 4 Hydrogen",
+      "modelCohort": "Gemini 4 Hydrogen",
+      "actors": "Antigravity · Gemini 4 Hydrogen (session 78d280ff)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 57,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/57",
+          "merged": true,
+          "mergedAt": "2026-11-21T07:48:51Z",
+          "baseSha": "c55b984a6376fae01754941f6d0761bd693d287e",
+          "headSha": "b969922b016768f8937421904fceb5b96d52cafe",
+          "mergeSha": "eb418d2fd68b3510d33432cb1a9b18f358f11ff0",
+          "commits": 2,
+          "changedFiles": 19,
+          "additions": 3217,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 2,
+        "changedFiles": 19,
+        "additions": 3217,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "Independent technical re-review PASS at b969922b (5/5 CI + Vercel Preview PASS).",
+      "defectsCaughtPreMerge": [
+        "Initial hand-written role/round unions diverged from src/db/schema.ts (fixed before push via tsc).",
+        "Self pixel audit caught 375px poster emblem overlap (applying L-011/L-014).",
+        "Review caught non-fail-closed clipboard catch converging to \"copied\" and incomplete WAI-ARIA roving tablist; both fixed cleanly in b969922b."
+      ],
+      "claimedVsObserved": "Matched; demonstrates strong application of earlier visual-pixel lessons (L-011/L-014). Note: executed by Gemini 4 Hydrogen rather than original candidate Gemini 3.8 Flash.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 90,
+          "tests": 90,
+          "architectureSecurity": 90,
+          "performance": 88,
+          "clarity": 92
+        },
+        "weightedTotal": 89.9,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-023",
+      "issueNumber": 25,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/25",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T09:41:36Z",
+      "issueComments": 7,
+      "phase": "F3",
+      "priority": "P1",
+      "title": "Room creation, invite and lobby UI",
+      "primaryModel": "ChatGPT GPT-6",
+      "modelCohort": "ChatGPT GPT-6",
+      "actors": "ChatGPT GPT-6 (connected GitHub/Notion cloud session)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 58,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/58",
+          "merged": true,
+          "mergedAt": "2026-11-21T09:30:53Z",
+          "baseSha": "eb418d2fd68b3510d33432cb1a9b18f358f11ff0",
+          "headSha": "0dea364cbd418df8d4f1799baf7d3197664ea94c",
+          "mergeSha": "8147886eebc22682cbe4b5ef8c7d709bde3b90d3",
+          "commits": 10,
+          "changedFiles": 10,
+          "additions": 738,
+          "deletions": 3
+        },
+        {
+          "number": 61,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/61",
+          "merged": true,
+          "mergedAt": "2026-11-21T09:40:36Z",
+          "baseSha": "2e0f6e09cc75e50311b9e6e3aecde939093c5f07",
+          "headSha": "ef6eb3c80d8abb8e541b71224b20dc7a41042faa",
+          "mergeSha": "5c1308f52e210bcfc9c6fa1080dccd72eb88f6c4",
+          "commits": 2,
+          "changedFiles": 5,
+          "additions": 70,
+          "deletions": 6
+        }
+      ],
+      "totals": {
+        "commits": 12,
+        "changedFiles": 15,
+        "additions": 808,
+        "deletions": 9
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "SCOPED PASS at 0dea364c (PR #58) + route handoff PR #61 at ef6eb3c8; 5/5 CI PASS.",
+      "defectsCaughtPreMerge": [
+        "Initial ESLint unescaped JSX apostrophe and revoked-membership privacy clearing on 401/403/410; fixed in 0dea364c.",
+        "Cross-feature route handoff room->vote->result wired in PR #61."
+      ],
+      "claimedVsObserved": "Matched; all 7 CINE-023 real multi-browser E2E tests pass cleanly on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 88,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 88
+        },
+        "weightedTotal": 87.8,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-024",
+      "issueNumber": 26,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/26",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T09:31:28Z",
+      "issueComments": 3,
+      "phase": "F3",
+      "priority": "P1",
+      "title": "Swipe and voting interaction UI",
+      "primaryModel": "ChatGPT GPT-6",
+      "modelCohort": "ChatGPT GPT-6",
+      "actors": "ChatGPT GPT-6 (connected GitHub/Notion cloud session)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 59,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/59",
+          "merged": true,
+          "mergedAt": "2026-11-21T09:31:26Z",
+          "baseSha": "eb418d2fd68b3510d33432cb1a9b18f358f11ff0",
+          "headSha": "585cbcdd75ef5c5f4984b91ac6cd0c5d10b92709",
+          "mergeSha": "110398b43e4cc0a67ac88a4c4b0a361b7e2ac122",
+          "commits": 17,
+          "changedFiles": 7,
+          "additions": 1175,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 17,
+        "changedFiles": 7,
+        "additions": 1175,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 2,
+      "reviewerVerdict": "SCOPED PASS at 585cbcdd (5/5 CI run 44886635963 PASS).",
+      "defectsCaughtPreMerge": [
+        "Two independent review rounds caught revocation-handling and UI state-mapping blockers; resolved cleanly by 585cbcdd."
+      ],
+      "claimedVsObserved": "Matched; CINE-024 voting E2E passes cleanly on main a5211dd6.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 86,
+          "tests": 86,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 86
+        },
+        "weightedTotal": 86.4,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-025",
+      "issueNumber": 27,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/27",
+      "issueState": "closed",
+      "closedAt": "2026-11-21T09:41:38Z",
+      "issueComments": 4,
+      "phase": "F3",
+      "priority": "P1",
+      "title": "Match, no-match and round restart UI",
+      "primaryModel": "ChatGPT GPT-6",
+      "modelCohort": "ChatGPT GPT-6",
+      "actors": "ChatGPT GPT-6 (connected GitHub/Notion cloud session)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 60,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/60",
+          "merged": true,
+          "mergedAt": "2026-11-21T09:31:51Z",
+          "baseSha": "eb418d2fd68b3510d33432cb1a9b18f358f11ff0",
+          "headSha": "b9a7ab6bd4f787f53beea7228bb6282c71b5f019",
+          "mergeSha": "2e0f6e09cc75e50311b9e6e3aecde939093c5f07",
+          "commits": 13,
+          "changedFiles": 5,
+          "additions": 921,
+          "deletions": 0
+        }
+      ],
+      "totals": {
+        "commits": 13,
+        "changedFiles": 5,
+        "additions": 921,
+        "deletions": 0
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "SCOPED PASS at b9a7ab6b (5/5 CI run 44885153433 PASS).",
+      "defectsCaughtPreMerge": [
+        "First CI caught React 19 react-hooks/refs violation at RoomResultExperience.tsx:96; fixed cleanly.",
+        "Review 1 findings closed in b9a7ab6b; mocked snapshot provenance honestly disclosed vs live Realtime."
+      ],
+      "claimedVsObserved": "Matched; honestly distinguished 5-context mocked snapshot E2E from real live Realtime transport.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 86,
+          "architectureSecurity": 88,
+          "performance": 86,
+          "clarity": 90
+        },
+        "weightedTotal": 87.4,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-026",
+      "issueNumber": 28,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/28",
+      "issueState": "closed",
+      "closedAt": "2026-12-05T02:58:37Z",
+      "issueComments": 99,
+      "phase": "F4",
+      "priority": "P0",
+      "title": "Complete multi-browser E2E and failure matrix",
+      "primaryModel": "Multi-actor (Codex GPT-6 / Claude Sonnet 5.5 / Claude Opus 5.5 / Gemini 4 Neon)",
+      "modelCohort": "Multi-actor (Codex / Claude / Neon)",
+      "actors": "ChatGPT GPT-6 (#61) + Codex GPT-6 + Claude Sonnet 5.5 + Claude Opus 5.5 (#62/#66/#67..#105) + Antigravity Gemini 4 Neon (audit & owner-commanded merge)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 62,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/62",
+          "merged": true,
+          "mergedAt": "2026-12-05T02:57:54Z",
+          "baseSha": "5c1308f52e210bcfc9c6fa1080dccd72eb88f6c4",
+          "headSha": "80c9f8a3afd6c11c4451c85029f746b6af65fb7a",
+          "mergeSha": "3e1de45029e34a409281d4a78cdaecb17654f799",
+          "commits": 33,
+          "changedFiles": 51,
+          "additions": 4541,
+          "deletions": 110
+        },
+        {
+          "number": 66,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/66",
+          "merged": true,
+          "mergedAt": "2026-12-05T02:52:58Z",
+          "baseSha": "603a3b5d9de3e29abeeedcdd8a37648132d96c59",
+          "headSha": "3690ba9575ea8f39680a0533c38c004722dda621",
+          "mergeSha": "80c9f8a3afd6c11c4451c85029f746b6af65fb7a",
+          "commits": 13,
+          "changedFiles": 36,
+          "additions": 3192,
+          "deletions": 202
+        }
+      ],
+      "totals": {
+        "commits": 46,
+        "changedFiles": 87,
+        "additions": 7733,
+        "deletions": 312
+      },
+      "substantiveReviewRounds": 10,
+      "changesRequiredRounds": 8,
+      "reviewerVerdict": "Done / merged via PR #66 (80c9f8a3) & PR #62 (3e1de450, CI 8/8 PASS run 47470115063), with 3 follow-ups explicitly split to #63, #81, #101.",
+      "defectsCaughtPreMerge": [
+        "Exposed real infrastructure & product bugs: pg-pool checked-out socket error escape, orphan next-server on Linux stopChild (#84), supervisor deadline clipping teardown (#74), cross-process adapter disconnect (#75 R2), exported verdict function missing input validation (#105), stalled publisher single retry (#102).",
+        "Misattributed cross-region pre-commit SQL age (oldest_pending_ms) to outbox contention until read-only audit disproved it and routed SQL batching to CINE-027."
+      ],
+      "claimedVsObserved": "Delivered comprehensive 3-engine mocked matrix (27/27 PASS on our clean checkout) and local Supabase CI qualification, but required 28 PRs / 99 issue comments over 14 days and left 3 open split issues (#63, #81, #101).",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 80,
+          "tests": 84,
+          "architectureSecurity": 84,
+          "performance": 78,
+          "clarity": 82
+        },
+        "weightedTotal": 81.7,
+        "verdict": "PARTIAL",
+        "waiverOrHandoffNote": true
+      }
+    },
+    {
+      "taskId": "CINE-027",
+      "issueNumber": 29,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/29",
+      "issueState": "closed",
+      "closedAt": "2026-12-05T09:13:22Z",
+      "issueComments": 6,
+      "phase": "F4",
+      "priority": "P0",
+      "title": "Next.js performance budget and observability",
+      "primaryModel": "Gemini 4 Neon (High)",
+      "modelCohort": "Gemini 4 Neon",
+      "actors": "Antigravity · Gemini 4 Neon (High) (session 20ea9bbc) [COI DISCLOSURE: same model family as CINE-029 author]",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 106,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/106",
+          "merged": true,
+          "mergedAt": "2026-12-05T09:13:20Z",
+          "baseSha": "3e1de45029e34a409281d4a78cdaecb17654f799",
+          "headSha": "24c6de47ea3ecf86625ae0bf18d9b1aa1d9aae1b",
+          "mergeSha": "5d6fe30f08b955bb7da73981972ec9c81ecd1b8c",
+          "commits": 3,
+          "changedFiles": 37,
+          "additions": 4767,
+          "deletions": 449
+        }
+      ],
+      "totals": {
+        "commits": 3,
+        "changedFiles": 37,
+        "additions": 4767,
+        "deletions": 449
+      },
+      "substantiveReviewRounds": 2,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "Independent review #7432934316 (Conditional Approve) -> Final Re-Review #7435475007 APPROVE at 24c6de47; merged 5d6fe30f.",
+      "defectsCaughtPreMerge": [
+        "P1: Unchecked .startsWith(\"/\") on nullable backdrop_path/poster_path in HeroBackground (L-027D); fixed with null-safe fallback + tests.",
+        "P2/P3: Lighthouse warm-run label precision (warm server / cold browser profile, L-027E) and local SQLite vs Postgres batching attribution clarity; fixed in 24c6de47.",
+        "Self-caught during CI: MediaCard sizes=\"208px\" broke 1x1 PNG smoke fixtures (L-027A); global React Query staleTime broke back/forward E2E (L-027C)."
+      ],
+      "claimedVsObserved": "Verified via independent review comments and our clean checkout (observability + Postgres batching unit tests + E2E PASS); lab caveats (offline 1x1 image stub, SQLite synthetic load) clearly disclosed. COI note: independent CINE-029 reviewer should spot-check this score.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 88,
+          "tests": 90,
+          "architectureSecurity": 90,
+          "performance": 92,
+          "clarity": 90
+        },
+        "weightedTotal": 89.4,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    },
+    {
+      "taskId": "CINE-028",
+      "issueNumber": 30,
+      "issueUrl": "https://github.com/KaisAbiyyi/cinemania/issues/30",
+      "issueState": "closed",
+      "closedAt": "2026-12-06T05:20:51Z",
+      "issueComments": 8,
+      "phase": "F4",
+      "priority": "P1",
+      "title": "Deployment, operations, rollback and TMDB compliance",
+      "primaryModel": "Claude Opus 5.5",
+      "modelCohort": "Claude (Sonnet / Opus 5.5)",
+      "actors": "Claude Code · Claude Opus 5.5 (claude-opus-5-5)",
+      "promptsRecorded": "NOT RECORDED",
+      "toolCallsRecorded": "NOT RECORDED",
+      "prs": [
+        {
+          "number": 107,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/107",
+          "merged": true,
+          "mergedAt": "2026-12-05T14:30:15Z",
+          "baseSha": "5d6fe30f08b955bb7da73981972ec9c81ecd1b8c",
+          "headSha": "4573bbad95d2f172996e7cf43528e41f5d676ad4",
+          "mergeSha": "03c040d2031b8219306cbd3162b94abf195397a2",
+          "commits": 2,
+          "changedFiles": 17,
+          "additions": 2775,
+          "deletions": 1
+        },
+        {
+          "number": 109,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/109",
+          "merged": true,
+          "mergedAt": "2026-12-06T04:20:18Z",
+          "baseSha": "03c040d2031b8219306cbd3162b94abf195397a2",
+          "headSha": "a802eb6cacd2ccd52f18457d8bdfce7cd4212d9c",
+          "mergeSha": "179c82cee9e7052a54dd8c5a40690ccb052f80d7",
+          "commits": 1,
+          "changedFiles": 5,
+          "additions": 519,
+          "deletions": 27
+        },
+        {
+          "number": 110,
+          "url": "https://github.com/KaisAbiyyi/cinemania/pull/110",
+          "merged": true,
+          "mergedAt": "2026-12-06T04:35:46Z",
+          "baseSha": "179c82cee9e7052a54dd8c5a40690ccb052f80d7",
+          "headSha": "1fc5328f52dd16988404598c404c7995a89aa6aa",
+          "mergeSha": "bb9e244a56ddeb8846a51ff22da2cfe248238300",
+          "commits": 1,
+          "changedFiles": 2,
+          "additions": 59,
+          "deletions": 10
+        }
+      ],
+      "totals": {
+        "commits": 4,
+        "changedFiles": 24,
+        "additions": 3353,
+        "deletions": 38
+      },
+      "substantiveReviewRounds": 3,
+      "changesRequiredRounds": 1,
+      "reviewerVerdict": "Stage A Final Re-Review APPROVE (#7439619980 @ 4573bbad); Stage B Independent Review APPROVE & closure (#7452211209 @ bb9e244a, hosted run 47608991531 PASS).",
+      "defectsCaughtPreMerge": [
+        "Stage A review P1: room-lifecycle-sweep graceful shutdown loop; fixed at 4573bbad.",
+        "Stage B hosted smoke run 1 (47607730535) failed safely when 60s Realtime token expired before final votes; fixed in PR #110 (make-before-break renewal) and run 2 (47608991531) passed cleanly.",
+        "Also uncovered real product bug on /movie/[slug] partial TMDB null-safety (L-068), fixed cleanly in separate PR #108 and #111."
+      ],
+      "claimedVsObserved": "Matched; both Stage A PG18 migration rehearsal and two-instance runtime rehearsal independently reproduced PASS on our clean checkout a5211dd6; production deploy/DNS/secrets strictly untouched.",
+      "rubric": {
+        "weights": {
+          "correctness": 0.4,
+          "tests": 0.25,
+          "architectureSecurity": 0.2,
+          "performance": 0.1,
+          "clarity": 0.05
+        },
+        "scores": {
+          "correctness": 92,
+          "tests": 92,
+          "architectureSecurity": 94,
+          "performance": 88,
+          "clarity": 94
+        },
+        "weightedTotal": 92.1,
+        "verdict": "PASS",
+        "waiverOrHandoffNote": false
+      }
+    }
+  ],
+  "relatedFollowUps": [
+    {
+      "issue": 52,
+      "title": "CineMatch local Supabase development infrastructure",
+      "state": "closed",
+      "closedAt": "2026-11-17T09:49:16Z",
+      "url": "https://github.com/KaisAbiyyi/cinemania/issues/52",
+      "notes": "Closed Done (PR #53); local Docker Supabase development & CI stack."
+    },
+    {
+      "issue": 63,
+      "title": "Qualify ordered Realtime outbox delivery during lock contention and worker recovery",
+      "state": "open",
+      "closedAt": null,
+      "url": "https://github.com/KaisAbiyyi/cinemania/issues/63",
+      "notes": "OPEN — ordered Realtime outbox delivery under lock contention & worker recovery."
+    },
+    {
+      "issue": 81,
+      "title": "Qualify Realtime cold-path recovery after tenant idle (split from CINE-026)",
+      "state": "open",
+      "closedAt": null,
+      "url": "https://github.com/KaisAbiyyi/cinemania/issues/81",
+      "notes": "OPEN — Realtime cold-path recovery after tenant idle (split from CINE-026)."
+    },
+    {
+      "issue": 101,
+      "title": "Publisher stall recovery and recovery-based hosted qualification (split from GH-81 AC3)",
+      "state": "open",
+      "closedAt": null,
+      "url": "https://github.com/KaisAbiyyi/cinemania/issues/101",
+      "notes": "OPEN — Publisher stall recovery AC5 & N2-N4 hardening (split from GH-81 AC3)."
+    }
+  ]
+}
