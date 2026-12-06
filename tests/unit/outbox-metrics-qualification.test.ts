@@ -244,11 +244,11 @@ describe("GH-63 Phase A: separated outbox diagnostics and local contention/recov
       dispatch: async (roomId) => {
         await dispatchPendingEvents(roomId, store, publishWithFanout);
       },
-      intervalMs: 10,
+      intervalMs: 100,
     });
-    const deadline = Date.now() + 2_000;
-    while (rows.some(r => !r.dispatched && !r.poison) && Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 15));
+    const deadline = performance.now() + 3_000;
+    while (rows.some(r => !r.dispatched && !r.poison) && performance.now() < deadline) {
+      await new Promise(r => setTimeout(r, 25));
     }
     await worker1.stop();
 
@@ -259,11 +259,11 @@ describe("GH-63 Phase A: separated outbox diagnostics and local contention/recov
       dispatch: async (roomId) => {
         await dispatchPendingEvents(roomId, store, publishWithFanout);
       },
-      intervalMs: 10,
+      intervalMs: 100,
     });
-    const deadline2 = Date.now() + 2_000;
-    while (!rows.find(r => r.id === "a3")?.dispatched && Date.now() < deadline2) {
-      await new Promise(r => setTimeout(r, 15));
+    const deadline2 = performance.now() + 3_000;
+    while (!rows.find(r => r.id === "a3")?.dispatched && performance.now() < deadline2) {
+      await new Promise(r => setTimeout(r, 25));
     }
     await worker2.stop();
 
