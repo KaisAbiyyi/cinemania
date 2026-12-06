@@ -15,7 +15,8 @@ const { aggregate, summarizeAggregate, parseRunIds } = require("./aggregate.cjs"
 const candidate = path.resolve("candidate");
 const temp = process.env.RUNNER_TEMP;
 const project = "dmrbticnsczhyaiftrar";
-const sha = "3690ba9575ea8f39680a0533c38c004722dda621";
+// Pinned post-CINE-027 (PR #106 SQL batching) & post-GH-63 Phase A (PR #116 CINE063_OUTBOX_METRICS) main commit.
+const sha = "ac3c72101118ec07c8314dff52010c65dc1de0e4";
 // Gate C runs one browser per dispatch: 13 cases at their declared limits (about 52 minutes) fit one job, while the
 // 39 cases of all three browsers (about 146 minutes) do not. Complete A-D acceptance is the `aggregate` of five runs
 // (see aggregate.cjs): gate-a-only, gate-b-only and the three gate-c modes, all on the same workflow SHA.
@@ -81,7 +82,7 @@ async function verifyLivePR(token, request = fetch) {
   requireCondition(token, "PR_LOOKUP_TOKEN_MISSING");
   let response;
   try {
-    response = await request("https://api.github.com/repos/KaisAbiyyi/cinemania/pulls/66", {
+    response = await request("https://api.github.com/repos/KaisAbiyyi/cinemania/compare/" + sha + "...main", {
       headers: { authorization: "Bearer " + token, accept: "application/vnd.github+json" },
       redirect: "error", signal: AbortSignal.timeout(15_000),
     });
@@ -89,13 +90,12 @@ async function verifyLivePR(token, request = fetch) {
     throw new Error("PR_LOOKUP_TRANSPORT_FAILED");
   }
   requireCondition(response.ok, "PR_LOOKUP_HTTP_" + response.status);
-  const pr = await response.json();
-  // PR #66 was merged to feature/cine-026-multiplayer-e2e on 2026-12-05 (head SHA remains pinned at 3690ba95).
-  // Accept either the original open draft or the merged PR, while still rejecting closed-unmerged or repushed SHAs.
-  const validState = (pr.state === "open" && pr.draft === true) || (pr.state === "closed" && pr.merged === true);
-  requireCondition(validState && pr.head?.sha === sha &&
-    pr.head?.ref === "feature/cine-026-063-integration" && pr.head?.repo?.full_name === "KaisAbiyyi/cinemania",
-  "PR_CANDIDATE_MISMATCH");
+  const comparison = await response.json();
+  // The pinned post-CINE-027 candidate must reside on refs/heads/main (either identical to main or an ancestor of main).
+  // Reject diverged, behind, or mismatched merge-base commits fail-closed.
+  const onMain = comparison?.status === "identical" || comparison?.status === "ahead";
+  requireCondition(onMain && comparison?.base_commit?.sha === sha && comparison?.merge_base_commit?.sha === sha,
+    "PR_CANDIDATE_MISMATCH");
 }
 
 function configureStaging(directory, env, synthetic = false) {
@@ -153,6 +153,61 @@ function readStep8First(value) {
   const ms = value?.ms === null ? null : value?.ms;
   if ((status !== null && !httpStatus(status)) || (ms !== null && !count(ms)) || value?.hintReceived !== false) return null;
   return { status, ms, hintReceived: false };
+}
+
+function intFields(value, keys) {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !keys.every(key => count(value[key]))) return null;
+  return Object.fromEntries(keys.map(key => [key, value[key]]));
+}
+
+// Sanitized GH-63 separated outbox metrics from Gate B (`CINE063_OUTBOX_METRICS`). Rebuilt strictly from allowlisted
+// enumerations, booleans, bounded non-negative integers and monotonic finite quantiles; any extra or malformed field is
+// dropped fail-closed without ever breaking a run or leaking raw strings.
+function readOutboxMetrics(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (!count(value.lock_failures) || !count(value.db_samples)) return null;
+  const provider_failures = intFields(value.provider_failures, ["total", "transport", "status", "authorization", "rejected"]);
+  if (!provider_failures || provider_failures.total !==
+    provider_failures.transport + provider_failures.status + provider_failures.authorization + provider_failures.rejected) return null;
+  const oldest_pending_ms = intFields(value.oldest_pending_ms, ["peak", "final"]);
+  const continuous_pending_ms = intFields(value.continuous_pending_ms, ["peak", "final"]);
+  const retry_count = intFields(value.retry_count, ["peak", "final"]);
+  const poison_count = intFields(value.poison_count, ["peak", "final"]);
+  if (!oldest_pending_ms || oldest_pending_ms.peak < oldest_pending_ms.final ||
+    !continuous_pending_ms || continuous_pending_ms.peak < continuous_pending_ms.final ||
+    !retry_count || retry_count.peak < retry_count.final ||
+    !poison_count || poison_count.peak < poison_count.final) return null;
+  let private_ws_delivery_latency_ms = null;
+  if (value.private_ws_delivery_latency_ms !== null) {
+    const lat = value.private_ws_delivery_latency_ms;
+    const quantiles = ["min", "p50", "p95", "p99", "max"];
+    if (!lat || typeof lat !== "object" || Array.isArray(lat) ||
+      lat.transport !== "private_websocket" || typeof lat.uiPollFallbackUsed !== "boolean" ||
+      !count(lat.appHttpReadsDuringWindow) || !count(lat.samples) || lat.samples < 1 ||
+      !quantiles.every(key => typeof lat[key] === "number" && Number.isFinite(lat[key]) && lat[key] >= 0) ||
+      !(lat.min <= lat.p50 && lat.p50 <= lat.p95 && lat.p95 <= lat.p99 && lat.p99 <= lat.max)) return null;
+    private_ws_delivery_latency_ms = {
+      transport: "private_websocket",
+      uiPollFallbackUsed: lat.uiPollFallbackUsed,
+      appHttpReadsDuringWindow: lat.appHttpReadsDuringWindow,
+      samples: lat.samples,
+      min: lat.min,
+      p50: lat.p50,
+      p95: lat.p95,
+      p99: lat.p99,
+      max: lat.max,
+    };
+  }
+  return {
+    lock_failures: value.lock_failures,
+    provider_failures,
+    oldest_pending_ms,
+    continuous_pending_ms,
+    retry_count,
+    poison_count,
+    db_samples: value.db_samples,
+    private_ws_delivery_latency_ms,
+  };
 }
 
 function readWorker(value) {
@@ -231,7 +286,7 @@ function readTransport(value) {
 
 function observeLine(state, line, context) {
   if (observeProgressLine(state, line, context)) return true;
-  const match = /^(CINE026_HOSTED_FAILURE|CINE026_HOSTED_SHUTDOWN|CINE026_HOSTED_METRICS|CINE026_WORKER_RECOVERY|CINE026_TRANSPORT_DIAGNOSTICS|CINE026_TRANSPORT_PARTIAL|CINE026_STEP8_WARMUP|CINE026_STEP8_FIRST) (.+)$/.exec(line);
+  const match = /^(CINE026_HOSTED_FAILURE|CINE026_HOSTED_SHUTDOWN|CINE026_HOSTED_METRICS|CINE026_WORKER_RECOVERY|CINE026_TRANSPORT_DIAGNOSTICS|CINE026_TRANSPORT_PARTIAL|CINE026_STEP8_WARMUP|CINE026_STEP8_FIRST|CINE063_OUTBOX_METRICS) (.+)$/.exec(line);
   if (!match) return;
   let payload;
   try { payload = JSON.parse(match[2]); } catch { return; }
@@ -249,6 +304,10 @@ function observeLine(state, line, context) {
   if (match[1] === "CINE026_STEP8_FIRST") {
     const first = readStep8First(payload);
     if (first) state.step8 = { ...state.step8, first };
+  }
+  if (match[1] === "CINE063_OUTBOX_METRICS") {
+    const outboxMetrics = readOutboxMetrics(payload);
+    if (outboxMetrics) state.outboxMetrics = outboxMetrics;
   }
   if (match[1] === "CINE026_TRANSPORT_DIAGNOSTICS") state.transport = readTransport(payload) ?? undefined;
   if (match[1] === "CINE026_TRANSPORT_PARTIAL") {
@@ -641,6 +700,27 @@ function summarize(evidence) {
         ", observed " + (w.transport ? w.transport.outcomes.retry_scheduled + w.transport.outcomes.permanent_rejection : "n/a") : "") +
       (w.recoveredTransport && w.recoveredTransport.rule === RECOVERY.rule && count(w.recoveredTransport.count) && count(w.recoveredTransport.maxRecoveryMs)
         ? "; recovered provider timeouts " + formatRecoveredTransport(w.recoveredTransport) : "") +
+      (w.outboxMetrics
+        ? "; outbox metrics (CINE063_OUTBOX_METRICS): lock_failures=" + w.outboxMetrics.lock_failures +
+          ", provider_failures=" + w.outboxMetrics.provider_failures.total +
+          " (transport=" + w.outboxMetrics.provider_failures.transport +
+          ", status=" + w.outboxMetrics.provider_failures.status +
+          ", auth=" + w.outboxMetrics.provider_failures.authorization +
+          ", rejected=" + w.outboxMetrics.provider_failures.rejected + ")" +
+          ", oldest_pending_ms peak=" + w.outboxMetrics.oldest_pending_ms.peak +
+          " (final=" + w.outboxMetrics.oldest_pending_ms.final + ")" +
+          ", continuous_pending_ms peak=" + w.outboxMetrics.continuous_pending_ms.peak +
+          " (final=" + w.outboxMetrics.continuous_pending_ms.final + ")" +
+          ", retry_count peak=" + w.outboxMetrics.retry_count.peak +
+          ", poison_count peak=" + w.outboxMetrics.poison_count.peak +
+          (w.outboxMetrics.private_ws_delivery_latency_ms
+            ? ", private_ws_delivery_latency_ms p50=" + w.outboxMetrics.private_ws_delivery_latency_ms.p50 +
+              " p95=" + w.outboxMetrics.private_ws_delivery_latency_ms.p95 +
+              " p99=" + w.outboxMetrics.private_ws_delivery_latency_ms.p99 +
+              " max=" + w.outboxMetrics.private_ws_delivery_latency_ms.max +
+              " ms (samples=" + w.outboxMetrics.private_ws_delivery_latency_ms.samples +
+              ", uiPollFallbackUsed=" + w.outboxMetrics.private_ws_delivery_latency_ms.uiPollFallbackUsed + ")"
+            : ", private_ws_delivery_latency_ms=null") : "") +
       (w.progress?.nested?.failureSite ? "; failure site " + failureSiteText(w.progress.nested.failureSite) : "") +
       (w.transportProblems?.length ? "; transport evidence incomplete: " + w.transportProblems.join(", ") : "") + "."),
     ...(evidence.warmup ? ["Realtime warm-up (qualification-only): " + evidence.warmup.status + "; " +
@@ -1021,4 +1101,4 @@ if (require.main === module) main().catch(error => {
   process.stderr.write((safe ? message : "QUALIFICATION_HARNESS_FAILED") + "\n");
   process.exitCode = 1;
 });
-module.exports = { RECOVERY, recoveredTransport, recoveredTransportSummary, summarize, failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };
+module.exports = { CANDIDATE_SHA: sha, RECOVERY, readOutboxMetrics, recoveredTransport, recoveredTransportSummary, summarize, failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };

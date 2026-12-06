@@ -284,7 +284,7 @@ test("the scoped probe verdict is diagnostic only: gates A-C stay NOT RUN and no
 test("the probe mode needs the same exact-candidate exclusive dispatch as the other hosted modes", () => {
   const dispatch = {
     GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: "KaisAbiyyi/cinemania", GITHUB_REF: "refs/heads/main",
-    GITHUB_RUN_ATTEMPT: "1", DISPATCH_SHA: "3690ba9575ea8f39680a0533c38c004722dda621",
+    GITHUB_RUN_ATTEMPT: "1", DISPATCH_SHA: "ac3c72101118ec07c8314dff52010c65dc1de0e4",
     DISPATCH_PROJECT: "dmrbticnsczhyaiftrar", DISPATCH_EXCLUSIVE: "true", DISPATCH_MODE: "cold-start-probe",
   };
   assert.doesNotThrow(() => authorize(dispatch));
