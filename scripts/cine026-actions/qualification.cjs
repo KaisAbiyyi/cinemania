@@ -90,7 +90,10 @@ async function verifyLivePR(token, request = fetch) {
   }
   requireCondition(response.ok, "PR_LOOKUP_HTTP_" + response.status);
   const pr = await response.json();
-  requireCondition(pr.state === "open" && pr.draft === true && pr.head?.sha === sha &&
+  // PR #66 was merged to feature/cine-026-multiplayer-e2e on 2026-12-05 (head SHA remains pinned at 3690ba95).
+  // Accept either the original open draft or the merged PR, while still rejecting closed-unmerged or repushed SHAs.
+  const validState = (pr.state === "open" && pr.draft === true) || (pr.state === "closed" && pr.merged === true);
+  requireCondition(validState && pr.head?.sha === sha &&
     pr.head?.ref === "feature/cine-026-063-integration" && pr.head?.repo?.full_name === "KaisAbiyyi/cinemania",
   "PR_CANDIDATE_MISMATCH");
 }

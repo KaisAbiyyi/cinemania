@@ -206,6 +206,15 @@ test("PR lookup uses the runner token without redirects and rejects failed or ch
     return { ok: true, json: async () => pr };
   };
   await assert.doesNotReject(() => verifyLivePR("test-token", request));
+  await assert.doesNotReject(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: true }),
+  })));
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: false }),
+  })), /PR_CANDIDATE_MISMATCH/);
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "open", draft: false, merged: false }),
+  })), /PR_CANDIDATE_MISMATCH/);
   await assert.rejects(() => verifyLivePR("", request), /PR_LOOKUP_TOKEN_MISSING/);
   await assert.rejects(() => verifyLivePR("test-token", async () => ({ ok: false, status: 403 })),
     /PR_LOOKUP_HTTP_403/);
