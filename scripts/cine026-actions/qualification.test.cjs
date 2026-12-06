@@ -206,6 +206,15 @@ test("PR lookup uses the runner token without redirects and rejects failed or ch
     return { ok: true, json: async () => pr };
   };
   await assert.doesNotReject(() => verifyLivePR("test-token", request));
+  await assert.doesNotReject(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: true }),
+  })));
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "closed", draft: false, merged: false }),
+  })), /PR_CANDIDATE_MISMATCH/);
+  await assert.rejects(() => verifyLivePR("test-token", async () => ({
+    ok: true, json: async () => ({ ...pr, state: "open", draft: false, merged: false }),
+  })), /PR_CANDIDATE_MISMATCH/);
   await assert.rejects(() => verifyLivePR("", request), /PR_LOOKUP_TOKEN_MISSING/);
   await assert.rejects(() => verifyLivePR("test-token", async () => ({ ok: false, status: 403 })),
     /PR_LOOKUP_HTTP_403/);
@@ -398,6 +407,136 @@ test("recovered-transport-v1 is defensive on raw in-memory input: malformed evid
   assert.equal(recoveredTransport({ transport: {} }), null);
   assert.equal(recoveredTransport(null), null);
   assert.equal(recoveredTransport(undefined), null);
+});
+
+test("recovered-transport-v1: one marked outcome per (room, version) resolves multiple failures sharing that key while enforcing F and R (GH-101 N3)", () => {
+  const { createTransportDiagnostics } = require("../cine026/transport-diagnostics.cjs");
+  const { recoveredTransport } = require("./qualification.cjs");
+  const zero = keys => Object.fromEntries(keys.split(" ").map(key => [key, 0]));
+  const baseMetrics = providerTransport => ({
+    leaseRelease: "released", cleanupVerified: true,
+    counts: { ...zero("capacity escapedReset checkedOutReset idleReset lockTimeout providerTransport providerStatus"), providerTransport },
+    peaks: zero("pending poison retries oldest_pending_ms advisory_waiters idle_transactions other_role_sessions"),
+    final: zero("rooms participants votes events pending poison retries oldest_pending_ms advisory_locks advisory_waiters idle_transactions other_role_sessions other_role_nonidle_sessions"),
+  });
+
+  function simulate(events) {
+    let clock = 1_000;
+    const diag = createTransportDiagnostics(() => clock);
+    let transportFailures = 0;
+    for (const ev of events) {
+      clock = ev.at;
+      if (ev.type === "fail") {
+        transportFailures++;
+        diag.observe("[CINEMATCH_REALTIME_ATTEMPT] " + JSON.stringify({
+          kind: "transport", r: ev.r, v: ev.v, ms: 1501, startedAt: "2026-12-06T00:00:00.000Z",
+          phase: "request_written_awaiting_response", category: "client_deadline", try: ev.try ?? 1,
+        }));
+      } else if (ev.type === "http") {
+        diag.observe("[CINEMATCH_REALTIME_ATTEMPT] " + JSON.stringify({
+          kind: "http", r: ev.r, v: ev.v, ms: 250, status: 202, try: ev.try ?? 2,
+        }));
+      } else if (ev.type === "outbox") {
+        diag.observe("[CINEMATCH_REALTIME_OUTBOX] " + JSON.stringify({
+          r: ev.r, v: ev.v, attempt: ev.attempt ?? 1, outcome: ev.outcome,
+        }));
+      }
+    }
+    const state = { exitCode: 0, terminalMilestone: true, metrics: baseMetrics(transportFailures) };
+    observeLine(state, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(diag.summary()));
+    return state;
+  }
+
+  // Two failures sharing (room, version=16) resolved by a single marked outcome within 10 s:
+  // both are resolved and the first marked determines maxRecoveryMs (from the earliest failure).
+  const twoShared = simulate([
+    { at: 1_000, type: "fail", r: "0a1b2c3d", v: 16, try: 1 },
+    { at: 1_200, type: "fail", r: "0a1b2c3d", v: 16, try: 1 },
+    { at: 1_450, type: "http", r: "0a1b2c3d", v: 16, try: 2 },
+    { at: 1_500, type: "outbox", r: "0a1b2c3d", v: 16, attempt: 1, outcome: "marked" },
+    // A later duplicate marked for the same key does not override the first marked timing.
+    { at: 20_000, type: "outbox", r: "0a1b2c3d", v: 16, attempt: 2, outcome: "marked" },
+  ]);
+  assert.deepEqual(recoveredTransport(twoShared), { count: 2, maxRecoveryMs: 500, rule: "recovered-transport-v1" });
+  assert.equal(stableWorkload(twoShared), true);
+
+  // Three failures sharing (room, version=16) resolved by one marked still pass (at F = 3).
+  const threeShared = simulate([
+    { at: 1_000, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_050, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_100, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_500, type: "http", r: "0a1b2c3d", v: 16, try: 2 },
+    { at: 1_600, type: "outbox", r: "0a1b2c3d", v: 16, outcome: "marked" },
+  ]);
+  assert.deepEqual(recoveredTransport(threeShared), { count: 3, maxRecoveryMs: 600, rule: "recovered-transport-v1" });
+  assert.equal(stableWorkload(threeShared), true);
+
+  // Four failures sharing (room, version=16) resolved by one marked STILL FAIL (exceeds F = 3).
+  const fourShared = simulate([
+    { at: 1_000, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_010, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_020, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_030, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_400, type: "http", r: "0a1b2c3d", v: 16, try: 2 },
+    { at: 1_500, type: "outbox", r: "0a1b2c3d", v: 16, outcome: "marked" },
+  ]);
+  assert.equal(recoveredTransport(fourShared), null);
+  assert.equal(stableWorkload(fourShared), false);
+
+  // Two failures sharing (room, version=16) where the earlier failure exceeds R = 10_000 ms STILL FAIL.
+  const tooLateForFirst = simulate([
+    { at: 1_000, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 10_500, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 10_900, type: "http", r: "0a1b2c3d", v: 16, try: 2 },
+    { at: 11_001, type: "outbox", r: "0a1b2c3d", v: 16, outcome: "marked" },
+  ]);
+  assert.equal(recoveredTransport(tooLateForFirst), null);
+  assert.equal(stableWorkload(tooLateForFirst), false);
+
+  // A marked outcome for a different version or different room never excuses an open failure on (r, v=16).
+  const wrongKey = simulate([
+    { at: 1_000, type: "fail", r: "0a1b2c3d", v: 16 },
+    { at: 1_400, type: "http", r: "0a1b2c3d", v: 17, try: 1 },
+    { at: 1_500, type: "outbox", r: "0a1b2c3d", v: 17, outcome: "marked" },
+    { at: 1_600, type: "outbox", r: "deadbeef", v: 16, outcome: "marked" },
+  ]);
+  assert.equal(recoveredTransport(wrongKey), null);
+  assert.equal(stableWorkload(wrongKey), false);
+});
+
+test("summary surfaces recoveredTransport count explicitly while keeping verdict strings compatible with aggregate (GH-101 N4)", () => {
+  const { summarize } = require("./qualification.cjs");
+  const { REQUIRED } = require("./aggregate.cjs");
+
+  const withZero = {
+    candidate: sha, mode: "gate-b-only", preflight: { status: "PASS" },
+    gates: { A: "NOT RUN", B: "PASS", C: "NOT RUN", D: "PASS" },
+    verdict: REQUIRED["gate-b-only"].verdict,
+    workload: [{ gate: "B", exitCode: 0, recoveredTransport: { count: 0, maxRecoveryMs: 0, rule: "recovered-transport-v1" } }],
+  };
+  const zeroSummary = summarize(withZero);
+  assert.match(zeroSummary, /Verdict: WARM-PATH GATE B ONLY PASSED; COLD-PATH NOT QUALIFIED/);
+  assert.match(zeroSummary, /Recovered transport: 0 \(rule recovered-transport-v1\)/);
+  assert.match(zeroSummary, /recovered provider timeouts 0 \(rule recovered-transport-v1\)/);
+
+  const withRecovered = {
+    candidate: sha, mode: "gate-a-only", preflight: { status: "PASS" },
+    gates: { A: "PASS", B: "NOT RUN", C: "NOT RUN", D: "PASS" },
+    verdict: REQUIRED["gate-a-only"].verdict,
+    workload: [
+      { gate: "A", browser: "chromium", exitCode: 0, recoveredTransport: { count: 1, maxRecoveryMs: 420, rule: "recovered-transport-v1" } },
+      { gate: "A", browser: "firefox", exitCode: 0, recoveredTransport: { count: 0, maxRecoveryMs: 0, rule: "recovered-transport-v1" } },
+      { gate: "A", browser: "webkit", exitCode: 0, recoveredTransport: { count: 2, maxRecoveryMs: 2500, rule: "recovered-transport-v1" } },
+    ],
+  };
+  const recoveredSummary = summarize(withRecovered);
+  assert.match(recoveredSummary, /Verdict: WARM-PATH GATE A ONLY PASSED; COLD-PATH NOT QUALIFIED/);
+  assert.match(recoveredSummary, /Recovered transport: 3 \(max recovery 2500 ms, rule recovered-transport-v1\)/);
+  assert.match(recoveredSummary, /Workload A\/chromium:.*recovered provider timeouts 1 \(max recovery 420 ms, rule recovered-transport-v1\)/);
+  assert.match(recoveredSummary, /Workload A\/firefox:.*recovered provider timeouts 0 \(rule recovered-transport-v1\)/);
+  assert.match(recoveredSummary, /Workload A\/webkit:.*recovered provider timeouts 2 \(max recovery 2500 ms, rule recovered-transport-v1\)/);
+  // Verdict line itself stays identical to REQUIRED[mode].verdict so aggregate.cjs parser never breaks.
+  assert.equal(withRecovered.verdict, REQUIRED["gate-a-only"].verdict);
 });
 
 test("a workload with unverified cleanup fails its Gate A stage, so cleanup failures stay blocking", () => {

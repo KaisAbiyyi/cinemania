@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { createRelay, failureSiteLine } = require("./event-relay.cjs");
-const { kindOf, sanitizeLine, createFailureSiteReader } = require("./nested-stream-lines.cjs");
+const { kindOf, sanitizeLine, createFailureSiteReader, MAX_DURATION_MS } = require("./nested-stream-lines.cjs");
 const NO_WS = { want: null, seenMax: null, seenCount: null };
 const { observeProgressLine } = require("./workload-progress.cjs");
 const { EXPECTED_NESTED, nestedProblems, failureSiteText } = require("./qualification.cjs");
@@ -223,6 +223,82 @@ test("only canonical lines rebuilt from allowlisted fields can leave a nested pr
     `[CINEMATCH_REALTIME_ATTEMPT] {"r":"nothex","v":1,"ms":1}`, `[CINEMATCH_REALTIME_ATTEMPT] [1,2]`]) {
     assert.equal(sanitizeLine(dropped), null, dropped);
   }
+});
+
+test("sanitizer enforces strict per-field types, enumerations and bounds fail-closed (GH-101 N2)", () => {
+  const attempt = extra => sanitizeLine("[CINEMATCH_REALTIME_ATTEMPT] " + JSON.stringify({
+    r: "abcdef01", v: 7, ms: 380, kind: "http", status: 202, ...extra,
+  }));
+  const core = '[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202}';
+
+  // Valid boundary values pass through and remain canonical fixed points.
+  for (const [extra, expected] of [
+    [{ conn: "new", connAgeMs: 0, sinceLastUseMs: 0, try: 1 },
+      '[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"new","connAgeMs":0,"sinceLastUseMs":0,"try":1}'],
+    [{ conn: "reused", connAgeMs: MAX_DURATION_MS, sinceLastUseMs: MAX_DURATION_MS, try: 2 },
+      `[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"reused","connAgeMs":${MAX_DURATION_MS},"sinceLastUseMs":${MAX_DURATION_MS},"try":2}`],
+    [{ conn: "unobserved" },
+      '[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":7,"ms":380,"kind":"http","status":202,"conn":"unobserved"}'],
+  ]) {
+    const clean = attempt(extra);
+    assert.equal(clean, expected);
+    assert.equal(sanitizeLine(clean), clean);
+  }
+
+  // Numbers must never leak into string/enum fields, and try/connAgeMs/sinceLastUseMs enforce strict bounds.
+  for (const bad of [
+    { conn: 5 },
+    { conn: 0 },
+    { conn: "NEW" },
+    { conn: "pooled" },
+    { conn: true },
+    { conn: ["new"] },
+    { try: 0 },
+    { try: 3 },
+    { try: 999 },
+    { try: -1 },
+    { try: 1.5 },
+    { try: "1" },
+    { try: "2" },
+    { try: true },
+    { connAgeMs: -1 },
+    { connAgeMs: 1.5 },
+    { connAgeMs: "100" },
+    { connAgeMs: MAX_DURATION_MS + 1 },
+    { connAgeMs: Number.MAX_SAFE_INTEGER },
+    { sinceLastUseMs: -1 },
+    { sinceLastUseMs: 1.5 },
+    { sinceLastUseMs: "100" },
+    { sinceLastUseMs: MAX_DURATION_MS + 1 },
+    { sinceLastUseMs: Number.MAX_SAFE_INTEGER },
+    { startedAt: 12345 },
+    { category: 0 },
+    { category: "not_a_category" },
+    { phase: 1 },
+    { phase: "not_a_phase" },
+    { code: 42 },
+    { code: "lowercase_code" },
+  ]) {
+    assert.equal(attempt(bad), core, "expected fail-closed drop for " + JSON.stringify(bad));
+  }
+
+  // Invalid core types (numeric kind/outcome, out-of-range status, negative ms) are also dropped fail-closed.
+  assert.equal(
+    sanitizeLine('[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":-1,"ms":-5,"kind":1,"status":99}'),
+    '[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01"}',
+  );
+  assert.equal(
+    sanitizeLine('[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":1,"ms":10,"kind":"ws","status":600}'),
+    '[CINEMATCH_REALTIME_ATTEMPT] {"r":"abcdef01","v":1,"ms":10}',
+  );
+  assert.equal(
+    sanitizeLine('[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7,"attempt":"1","outcome":1}'),
+    '[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7}',
+  );
+  assert.equal(
+    sanitizeLine('[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7,"attempt":1,"outcome":"unexpected"}'),
+    '[CINEMATCH_REALTIME_OUTBOX] {"r":"abcdef01","v":7,"attempt":1}',
+  );
 });
 
 // A real parent process, preloaded with the tap, starts nested processes the way the pinned Gate B does.
