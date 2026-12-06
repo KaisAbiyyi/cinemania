@@ -20,12 +20,52 @@ const ROLES = new Set(["cold_first", "warm_same_room", "warm_other_room", "warm_
 const CATEGORIES = new Set([
   "client_deadline", "client_abort", "dns_failure", "connect_timeout", "connect_unreachable",
   "connection_reset", "connection_closed", "response_timeout", "tls_failure", "unexpected_redirect",
-  "unknown_fetch_failure",
+  "unknown_fetch_failure", "missing_messages_partition",
 ]);
 const VERDICTS = new Set([
-  "COLD_START_REPRODUCED", "PER_ROOM_EFFECT_OBSERVED", "WARM_PATH_NOT_CLEAN",
+  "COLD_START_REPRODUCED", "COLD_START_PARTITION_MISSING", "PER_ROOM_EFFECT_OBSERVED", "WARM_PATH_NOT_CLEAN",
   "INCONCLUSIVE_NOT_COLD", "INCONCLUSIVE_FIRST_PROBE_FAILED",
 ]);
+// Cap response body inspection on HTTP 422 so huge/hostile bodies cannot consume memory, and never copy body text.
+const MAX_422_BODY_BYTES = 2_048;
+const PARTITION_MISSING_PATTERN = /missing messages partition/i;
+
+async function isMissingMessagesPartition(response) {
+  if (response.status !== 422) {
+    await response.body?.cancel().catch(() => {});
+    return false;
+  }
+  try {
+    if (response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let total = 0;
+      let snippet = "";
+      try {
+        while (total < MAX_422_BODY_BYTES) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            const slice = value.subarray(0, MAX_422_BODY_BYTES - total);
+            total += slice.byteLength;
+            snippet += decoder.decode(slice, { stream: true });
+          }
+        }
+        snippet += decoder.decode();
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+      return PARTITION_MISSING_PATTERN.test(snippet);
+    }
+    if (typeof response.text === "function") {
+      const snippet = (await response.text()).slice(0, MAX_422_BODY_BYTES);
+      return PARTITION_MISSING_PATTERN.test(snippet);
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
 
 function codeOf(value) {
   if (typeof value !== "object" || value === null) return undefined;
@@ -77,10 +117,13 @@ function buildPlan(makeRoom = randomUUID) {
 const isSequentialWarm = r => r.role === "warm_same_room" || r.role === "warm_other_room";
 
 // The verdict about the cold-start hypothesis uses the sequential probes only. The concurrent group is
-// reported separately because it also opens extra connections.
+// reported separately because it also opens extra connections. An HTTP 422 "Missing messages partition" on P1
+// (GH-81) is classified into its own cold-path category, separate from client_deadline timeouts and auth failures.
 function interpret(results) {
   const first = results.find(r => r.id === "P1");
-  if (!first || first.http !== 202) return "INCONCLUSIVE_FIRST_PROBE_FAILED";
+  if (!first) return "INCONCLUSIVE_FIRST_PROBE_FAILED";
+  if (first.http === 422 && first.failure === "missing_messages_partition") return "COLD_START_PARTITION_MISSING";
+  if (first.http !== 202) return "INCONCLUSIVE_FIRST_PROBE_FAILED";
   if (first.ms <= APP_DEADLINE_MS) return "INCONCLUSIVE_NOT_COLD";
   const warm = results.filter(isSequentialWarm);
   const answered = warm.filter(r => r.http === 202);
@@ -97,6 +140,7 @@ function summarize(results) {
   const concurrentAnswered = concurrent.filter(r => r.http === 202).map(r => r.ms);
   const first = results.find(r => r.id === "P1");
   const warmMedian = median(warm);
+  const partitionMissingCount = results.filter(r => r.http === 422 && r.failure === "missing_messages_partition").length;
   return {
     verdict: interpret(results),
     appDeadlineMs: APP_DEADLINE_MS,
@@ -107,6 +151,7 @@ function summarize(results) {
     coldReusedConnection: first ? first.newConnections === 0 : null,
     concurrentMaxMs: concurrentAnswered.length ? Math.max(...concurrentAnswered) : null,
     concurrentOverAppDeadline: concurrent.filter(r => r.http !== 202 || r.ms > APP_DEADLINE_MS).length,
+    partitionMissingCount,
   };
 }
 
@@ -148,7 +193,9 @@ async function runColdStartProbe({
       });
       record.ms = Math.round(now() - started);
       record.http = response.status;
-      await response.body?.cancel().catch(() => {});
+      if (await isMissingMessagesPartition(response)) {
+        record.failure = "missing_messages_partition";
+      }
     } catch (error) {
       record.ms = Math.round(now() - started);
       record.http = null;
@@ -203,7 +250,7 @@ function readProbe(value) {
   for (const r of value.requests) {
     if (!/^P(?:[1-9]|10)$/.test(r?.id) || !ROLES.has(r.role) || !int(r.version) || !int(r.ms) || !int(r.newConnections) ||
       !(r.http === null || (Number.isSafeInteger(r.http) && r.http >= 100 && r.http <= 599)) ||
-      !(r.failure === undefined || CATEGORIES.has(r.failure)) ||
+      !(r.failure === undefined || r.failure === null || CATEGORIES.has(r.failure)) ||
       !(r.bodyWrittenAfterMs === null || int(r.bodyWrittenAfterMs)) ||
       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(r.startedAt)) return null;
     requests.push({
@@ -215,19 +262,22 @@ function readProbe(value) {
   const optional = n => (n === null || int(n) ? n : undefined);
   const ratio = value.coldToWarmMedianRatio;
   const w = value.connectionWarmup;
+  const partitionMissingCount = value.partitionMissingCount === undefined ? 0 : value.partitionMissingCount;
   if ([value.coldFirstMs, value.warmMedianMs, value.warmMaxMs, value.concurrentMaxMs].some(n => optional(n) === undefined) ||
-    !int(value.concurrentOverAppDeadline) || !(ratio === null || (Number.isFinite(ratio) && ratio >= 0)) ||
+    !int(value.concurrentOverAppDeadline) || !int(partitionMissingCount) || !(ratio === null || (Number.isFinite(ratio) && ratio >= 0)) ||
     !(w === null || (int(w.ms) && (w.http === null || (Number.isSafeInteger(w.http) && w.http >= 100 && w.http <= 599)) &&
-      (w.failure === undefined || CATEGORIES.has(w.failure))))) return null;
+      (w.failure === undefined || w.failure === null || CATEGORIES.has(w.failure))))) return null;
   return {
     verdict: value.verdict, appDeadlineMs: APP_DEADLINE_MS, coldFirstMs: value.coldFirstMs, warmMedianMs: value.warmMedianMs,
     warmMaxMs: value.warmMaxMs, coldToWarmMedianRatio: ratio, coldReusedConnection: value.coldReusedConnection === true,
     concurrentMaxMs: value.concurrentMaxMs, concurrentOverAppDeadline: value.concurrentOverAppDeadline,
+    partitionMissingCount,
     connectionWarmup: w ? { http: w.http, ms: w.ms, failure: w.failure ?? null } : null,
     concurrentRequests: CONCURRENT_ROOMS, totalDeadlineMs: TOTAL_DEADLINE_MS, requests,
   };
 }
 
 module.exports = {
-  APP_DEADLINE_MS, CATEGORIES, REQUEST_DEADLINE_MS, TOTAL_DEADLINE_MS, buildPlan, classify, interpret, readProbe, runColdStartProbe,
+  APP_DEADLINE_MS, CATEGORIES, VERDICTS, REQUEST_DEADLINE_MS, TOTAL_DEADLINE_MS, MAX_422_BODY_BYTES,
+  buildPlan, classify, interpret, readProbe, runColdStartProbe,
 };

@@ -11,7 +11,7 @@ const SECRET = "synthetic-secret-key-value";
 const timeoutError = Object.assign(new Error("private detail"), { name: "TimeoutError" });
 
 // Virtual clock. Call 0 is the connection warm-up, calls 1-5 are P1-P5, calls 6-10 are P6-P10.
-function harness({ latency = {}, status = {}, fail = {}, channel } = {}) {
+function harness({ latency = {}, status = {}, body = {}, fail = {}, channel } = {}) {
   let clock = 0;
   const calls = [];
   const timeouts = [];
@@ -23,7 +23,7 @@ function harness({ latency = {}, status = {}, fail = {}, channel } = {}) {
     const id = "P" + index;
     if (index >= 6) { await null; if (index === 6) clock += latency.concurrent ?? 300; } else clock += latency[id] ?? 300;
     if (fail[id]) { fail[id](endpoint); throw timeoutError; }
-    return new Response(null, { status: status[id] ?? 202 });
+    return new Response(body[id] ?? null, { status: status[id] ?? 202 });
   };
   let n = 0;
   const makeRoom = () => { const room = "ROOM-SECRET-" + n++; rooms.push(room); return room; };
@@ -97,6 +97,62 @@ test("an authorization rejection of the first request stops the probe instead of
   assert.equal(result.requests.length, 1);
   assert.equal(h.calls.length, 2);
   assert.equal(result.verdict, "INCONCLUSIVE_FIRST_PROBE_FAILED");
+});
+
+test("HTTP 422 Missing messages partition on P1 is classified as its own cold-path category, separate from timeout and generic 422 (GH-81 Phase A)", async () => {
+  const h = harness({
+    latency: { P1: 3105, P2: 410, P3: 380, P4: 360, P5: 390, concurrent: 420 },
+    status: { P1: 422 },
+    body: { P1: JSON.stringify({ message: `UnprocessableEntity: Missing messages partition (secret ${SECRET} https://leak.invalid)` }) },
+  });
+  const raw = await runColdStartProbe(h.options);
+  assert.equal(raw.verdict, "COLD_START_PARTITION_MISSING");
+  assert.equal(raw.partitionMissingCount, 1);
+  assert.equal(raw.coldFirstMs, null, "HTTP 422 is not an accepted 202 broadcast");
+  assert.equal(raw.requests.length, 10, "probe continues so warm recovery after partition creation is still observed");
+  assert.equal(raw.requests[0].http, 422);
+  assert.equal(raw.requests[0].failure, "missing_messages_partition");
+  assert.equal(raw.warmMedianMs, 385);
+
+  // Rebuilt evidence keeps only the fixed enumeration token and never leaks raw 422 response body bytes.
+  const probe = readProbe(JSON.parse(JSON.stringify(raw)));
+  assert.ok(probe);
+  assert.equal(probe.verdict, "COLD_START_PARTITION_MISSING");
+  assert.equal(probe.partitionMissingCount, 1);
+  assert.equal(probe.requests[0].failure, "missing_messages_partition");
+  const serialized = JSON.stringify(probe);
+  assert.equal(serialized.includes(SECRET), false);
+  assert.equal(serialized.includes("leak.invalid"), false);
+  assert.equal(serialized.includes("UnprocessableEntity"), false);
+  // Idempotent round-trip through readProbe.
+  assert.deepEqual(readProbe(probe), probe);
+  assert.equal(readProbe({ ...raw, partitionMissingCount: -1 }), null);
+
+  // Generic HTTP 422 without the partition-missing signature remains INCONCLUSIVE_FIRST_PROBE_FAILED.
+  const other422 = await runColdStartProbe(harness({
+    latency: { P1: 2500 },
+    status: { P1: 422 },
+    body: { P1: JSON.stringify({ message: "UnprocessableEntity: invalid topic payload" }) },
+  }).options);
+  assert.equal(other422.verdict, "INCONCLUSIVE_FIRST_PROBE_FAILED");
+  assert.equal(other422.partitionMissingCount, 0);
+  assert.equal(other422.requests[0].http, 422);
+  assert.equal(other422.requests[0].failure, undefined);
+
+  // A timeout on P1 stays client_deadline / INCONCLUSIVE_FIRST_PROBE_FAILED (distinct from 422 partition missing).
+  const timedOut = await runColdStartProbe(harness({ fail: { P1: () => {} } }).options);
+  assert.equal(timedOut.verdict, "INCONCLUSIVE_FIRST_PROBE_FAILED");
+  assert.equal(timedOut.requests[0].http, null);
+  assert.equal(timedOut.requests[0].failure, "client_deadline");
+  assert.equal(timedOut.partitionMissingCount, 0);
+
+  // Oversized 422 bodies are bounded: text past MAX_422_BODY_BYTES is never buffered or matched.
+  const oversized = await runColdStartProbe(harness({
+    status: { P1: 422 },
+    body: { P1: "x".repeat(4096) + "Missing messages partition" },
+  }).options);
+  assert.equal(oversized.verdict, "INCONCLUSIVE_FIRST_PROBE_FAILED");
+  assert.equal(oversized.partitionMissingCount, 0);
 });
 
 test("slow warm requests are reported honestly: same-room slowness invalidates the cold-start result, other-room slowness is a per-room effect", async () => {
@@ -220,6 +276,9 @@ test("the scoped probe verdict is diagnostic only: gates A-C stay NOT RUN and no
   assert.equal(decideVerdict({ ...evidence, probe: undefined }, false), "HOLD");
   assert.equal(decideVerdict({ ...evidence, probe: { ...evidence.probe, verdict: "INCONCLUSIVE_NOT_COLD" } }, false), "COLD-START PROBE INCONCLUSIVE");
   assert.equal(decideVerdict({ ...evidence, probe: { ...evidence.probe, verdict: "WARM_PATH_NOT_CLEAN" } }, false), "COLD-START PROBE COMPLETE: WARM PATH NOT CLEAN");
+  const partitionVerdict = decideVerdict({ ...evidence, probe: { ...evidence.probe, verdict: "COLD_START_PARTITION_MISSING" } }, false);
+  assert.equal(partitionVerdict, "COLD-START PROBE: MISSING MESSAGES PARTITION");
+  assert.doesNotMatch(partitionVerdict, /GATE|ALL/);
 });
 
 test("the probe mode needs the same exact-candidate exclusive dispatch as the other hosted modes", () => {
