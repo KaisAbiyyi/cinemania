@@ -50,7 +50,28 @@ test("five passing one-gate runs on one workflow SHA are complete warm-path A-D 
   assert.deepEqual(result.problems, []);
   assert.equal(result.workflowSha, workflowSha);
   assert.equal(result.coverage.coldPathRecovery, "NOT QUALIFIED");
-  assert.match(summarizeAggregate(result), /Verdict: WARM-PATH ACCEPTANCE: ALL GATES PASSED ACROSS FIVE RUNS/);
+  assert.deepEqual(result.recoveredTransport, { count: 0, maxRecoveryMs: 0, rule: "recovered-transport-v1" });
+  const text = summarizeAggregate(result);
+  assert.match(text, /Verdict: WARM-PATH ACCEPTANCE: ALL GATES PASSED ACROSS FIVE RUNS/);
+  assert.match(text, /Recovered transport: 0 \(rule recovered-transport-v1\)/);
+});
+
+test("aggregate surfaces total recoveredTransport across runs without breaking verdict parser contracts (GH-101 N4)", () => {
+  const entries = complete();
+  entries[1].evidence.workload[0].recoveredTransport = { count: 1, maxRecoveryMs: 900, rule: "recovered-transport-v1" };
+  entries[2].evidence.workload[0].recoveredTransport = { count: 2, maxRecoveryMs: 2500, rule: "recovered-transport-v1" };
+  // Malformed or unknown-rule recoveredTransport fields are ignored and never leak strings.
+  entries[3].evidence.workload[0].recoveredTransport = { count: 99, maxRecoveryMs: 1, rule: "secret-leak" };
+  const result = aggregate(entries, candidate);
+  assert.equal(result.verdict, PASS_VERDICT);
+  assert.deepEqual(result.problems, []);
+  assert.deepEqual(result.recoveredTransport, { count: 3, maxRecoveryMs: 2500, rule: "recovered-transport-v1" });
+  const text = summarizeAggregate(result);
+  assert.match(text, /Verdict: WARM-PATH ACCEPTANCE: ALL GATES PASSED ACROSS FIVE RUNS; COLD-PATH RECOVERY NOT QUALIFIED/);
+  assert.match(text, /Recovered transport: 3 \(max recovery 2500 ms, rule recovered-transport-v1\)/);
+  assert.match(text, /\[recoveredTransport=1\]/);
+  assert.match(text, /\[recoveredTransport=2\]/);
+  assert.equal(text.includes("secret-leak"), false);
 });
 
 test("any missing, duplicated, foreign, re-run, mismatched or failed run keeps the aggregate on HOLD", () => {

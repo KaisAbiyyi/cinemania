@@ -4,11 +4,15 @@
 // from tests. `sanitizeLine` is the only way a nested process's output can reach the workflow: it rebuilds a
 // canonical diagnostic line from allowlisted fields, or returns null.
 
-const TOKEN = /^[A-Za-z0-9_:.-]{1,64}$/;
 const STAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
+const ROOM_HEX = /^[0-9a-f]{8}$/;
+const CODE_FIELD = /^[A-Z][A-Z0-9_]{1,63}$/;
+const MAX_DURATION_MS = 24 * 3_600_000;
+const MAX_VERSION = 10_000_000;
+const MAX_ATTEMPT = 1_000_000;
 const FIELDS = {
-  // conn, connAgeMs, sinceLastUseMs (connection reuse) and try (1 or 2) are an enumeration and small integers; the
-  // aggregator re-validates them, so an unknown value only ever becomes "unobserved" or null.
+  // Every ATTEMPT and OUTBOX field is validated fail-closed for type, allowlist, and sane bounds right here in the
+  // sanitizer (GH-101 N2) instead of relying on the downstream aggregator to drop malformed values.
   ATTEMPT: ["r", "v", "ms", "kind", "status", "category", "code", "phase", "startedAt", "conn", "connAgeMs", "sinceLastUseMs", "try"],
   OUTBOX: ["r", "v", "attempt", "outcome"],
 };
@@ -124,17 +128,46 @@ function createFailureSiteReader() {
   };
 }
 
-// Fields that are only ever integers, and the one enumeration, are held to that shape rather than to the generic token.
-const INTEGER_ONLY = new Set(["connAgeMs", "sinceLastUseMs", "try"]);
+// Per-field fail-closed validators (GH-101 N2): every field accepts only its exact type, enumeration or bounded integer
+// range, so numbers never leak into string enumerations (e.g. conn: 5) and out-of-range integers (e.g. try: 999 or
+// unbounded connAgeMs/sinceLastUseMs) are dropped at the sanitizer boundary.
 const CONNECTION_REUSE = new Set(["new", "reused", "unobserved"]);
+const ATTEMPT_KINDS = new Set(["http", "transport"]);
+const TRANSPORT_CATEGORIES = new Set([
+  "client_deadline", "client_abort", "dns_failure", "connect_timeout", "connect_unreachable",
+  "connection_reset", "connection_closed", "response_timeout", "tls_failure", "unexpected_redirect",
+  "unknown_fetch_failure",
+]);
+const TRANSPORT_PHASES = new Set([
+  "connecting_or_queued", "request_head_written", "request_written_awaiting_response", "unobserved",
+]);
+const OUTBOX_OUTCOMES = new Set(["marked", "retry_scheduled", "deferred", "permanent_rejection"]);
+const intRange = (min, max) => value => typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
+const inSet = set => value => typeof value === "string" && set.has(value);
+const FIELD_VALIDATORS = Object.freeze({
+  r: value => typeof value === "string" && ROOM_HEX.test(value),
+  v: intRange(0, MAX_VERSION),
+  ms: intRange(0, MAX_DURATION_MS),
+  kind: inSet(ATTEMPT_KINDS),
+  status: intRange(100, 599),
+  category: inSet(TRANSPORT_CATEGORIES),
+  code: value => typeof value === "string" && CODE_FIELD.test(value),
+  phase: inSet(TRANSPORT_PHASES),
+  startedAt: value => typeof value === "string" && STAMP.test(value),
+  conn: inSet(CONNECTION_REUSE),
+  connAgeMs: intRange(0, MAX_DURATION_MS),
+  sinceLastUseMs: intRange(0, MAX_DURATION_MS),
+  try: value => value === 1 || value === 2,
+  attempt: intRange(0, MAX_ATTEMPT),
+  outcome: inSet(OUTBOX_OUTCOMES),
+});
 
 function pick(record, names) {
   const out = {};
   for (const name of names) {
     const value = record[name];
-    if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) out[name] = value;
-    else if (typeof value === "string" && !INTEGER_ONLY.has(name) &&
-      (name === "startedAt" ? STAMP.test(value) : name === "conn" ? CONNECTION_REUSE.has(value) : TOKEN.test(value))) out[name] = value;
+    const valid = FIELD_VALIDATORS[name];
+    if (valid && valid(value)) out[name] = value;
   }
   return out;
 }
@@ -175,4 +208,4 @@ function sanitizeLine(line) {
   return null;
 }
 
-module.exports = { kindOf, sanitizeLine, createFailureSiteReader, ERROR_NAMES, CODE_TOKEN, FILE_TOKEN };
+module.exports = { kindOf, sanitizeLine, createFailureSiteReader, ERROR_NAMES, CODE_TOKEN, FILE_TOKEN, MAX_DURATION_MS };

@@ -75,12 +75,31 @@ function evidenceProblems(id, run, evidence, candidate) {
   return problems;
 }
 
+const RECOVERY_RULE = "recovered-transport-v1";
+
+function readRecovered(workloads) {
+  let count = 0;
+  let maxRecoveryMs = 0;
+  for (const item of Array.isArray(workloads) ? workloads : []) {
+    const rec = item?.recoveredTransport;
+    if (rec && rec.rule === RECOVERY_RULE &&
+      Number.isSafeInteger(rec.count) && rec.count >= 0 &&
+      Number.isSafeInteger(rec.maxRecoveryMs) && rec.maxRecoveryMs >= 0) {
+      count += rec.count;
+      maxRecoveryMs = Math.max(maxRecoveryMs, rec.maxRecoveryMs);
+    }
+  }
+  return { count, maxRecoveryMs, rule: RECOVERY_RULE };
+}
+
 // `entries`: one { id, run, evidence } per requested run id, where `run` is the GitHub API run object and `evidence`
 // the parsed artifact (or null when it could not be read).
 function aggregate(entries, candidate) {
   const runs = [];
   const problems = new Set();
   const modes = new Map();
+  let recoveredCount = 0;
+  let recoveredMaxMs = 0;
   for (const { id, run, evidence } of entries) {
     const found = [...runProblems(id, run), ...evidenceProblems(id, run, evidence, candidate)];
     const mode = REQUIRED[evidence?.mode] ? evidence.mode : null;
@@ -88,8 +107,12 @@ function aggregate(entries, candidate) {
       if (modes.has(mode)) found.push("duplicate_mode");
       modes.set(mode, id);
     }
+    const recovered = readRecovered(evidence?.workload);
+    recoveredCount += recovered.count;
+    recoveredMaxMs = Math.max(recoveredMaxMs, recovered.maxRecoveryMs);
     for (const problem of found) problems.add(problem);
-    runs.push({ id, mode, workflowSha: SHA.test(run?.head_sha ?? "") ? run.head_sha : null, problems: found });
+    runs.push({ id, mode, workflowSha: SHA.test(run?.head_sha ?? "") ? run.head_sha : null,
+      recoveredTransport: recovered, problems: found });
   }
   for (const mode of Object.keys(REQUIRED)) if (!modes.has(mode)) problems.add("missing_" + mode);
   const shas = new Set(runs.map(run => run.workflowSha));
@@ -98,17 +121,24 @@ function aggregate(entries, candidate) {
   return {
     verdict: list.length === 0 && entries.length === 5 ? PASS_VERDICT : "HOLD",
     candidate, workflowSha: shas.size === 1 ? [...shas][0] : null,
+    recoveredTransport: { count: recoveredCount, maxRecoveryMs: recoveredMaxMs, rule: RECOVERY_RULE },
     problems: list, runs,
     coverage: { warmPathAcceptance: list.length === 0 ? "PASS (GATES A-D, FIVE RUNS)" : "HOLD", coldPathRecovery: "NOT QUALIFIED" },
   };
 }
 
 function summarizeAggregate(result) {
+  const rec = result.recoveredTransport ?? { count: 0, maxRecoveryMs: 0, rule: RECOVERY_RULE };
+  const recText = rec.count > 0
+    ? rec.count + " (max recovery " + rec.maxRecoveryMs + " ms, rule " + rec.rule + ")"
+    : "0 (rule " + rec.rule + ")";
   return ["## CINE-026/063 aggregated qualification", "",
     "Candidate: " + result.candidate, "Workflow SHA: " + (result.workflowSha ?? "differs or invalid"),
     ...result.runs.map(run => "Run " + run.id + ": " + (run.mode ?? "unknown mode") +
+      (run.recoveredTransport?.count ? " [recoveredTransport=" + run.recoveredTransport.count + "]" : "") +
       (run.problems.length ? " (" + run.problems.join(", ") + ")" : " (ok)")),
     "Verdict: " + result.verdict,
+    "Recovered transport: " + recText,
     ...(result.problems.length ? ["Problems: " + result.problems.join(", ")] : []),
     "Warm-path acceptance: " + result.coverage.warmPathAcceptance + ". Cold-path recovery: NOT QUALIFIED (tracked separately, #81).",
     "", "Evidence contains allowlisted enumerations, run ids and SHAs only.", ""].join("\n");

@@ -595,12 +595,36 @@ const preflightCodes = new Set([
   "WARMUP_CLEANUP_UNCONFIRMED", "WORKFLOW_BUDGET_EXHAUSTED", "WORKLOAD_INTERRUPTED", "FULL_MODE_NOT_ADMITTED",
   "GATE_B_NOT_ADMITTED", "AGGREGATE_RUNS_INVALID", "AGGREGATE_HOLD",
 ]);
+function recoveredTransportSummary(workloads) {
+  if (!Array.isArray(workloads)) return null;
+  let seen = false;
+  let total = 0;
+  let maxRecoveryMs = 0;
+  for (const w of workloads) {
+    const rec = w?.recoveredTransport;
+    if (rec && rec.rule === RECOVERY.rule && count(rec.count) && count(rec.maxRecoveryMs)) {
+      seen = true;
+      total += rec.count;
+      maxRecoveryMs = Math.max(maxRecoveryMs, rec.maxRecoveryMs);
+    }
+  }
+  return seen ? { count: total, maxRecoveryMs, rule: RECOVERY.rule } : null;
+}
+
+function formatRecoveredTransport(rec) {
+  return rec.count > 0
+    ? rec.count + " (max recovery " + rec.maxRecoveryMs + " ms, rule " + rec.rule + ")"
+    : "0 (rule " + rec.rule + ")";
+}
+
 function summarize(evidence) {
+  const totalRecovered = recoveredTransportSummary(evidence.workload);
   return ["## CINE-026/063 staging qualification", "",
     "Candidate: " + evidence.candidate, "Mode: " + evidence.mode,
     "Preflight: " + evidence.preflight.status,
     ...Object.entries(evidence.gates).map(([gate, status]) => "Gate " + gate + ": " + status),
     "Verdict: " + evidence.verdict,
+    ...(totalRecovered ? ["Recovered transport: " + formatRecoveredTransport(totalRecovered)] : []),
     ...evidence.workload.map(w => "Workload " + w.gate + (w.browser ? "/" + w.browser : "") + ": exit " + w.exitCode +
       (w.executionTimedOut ? "; execution timeout" + (w.budgetBinding ? " (budget clipped by the job ceiling)" : "") : "") +
       (w.teardownStalled ? "; Playwright teardown stalled after run end" : "") +
@@ -612,8 +636,8 @@ function summarize(evidence) {
         "; dispatched in db >= " + w.progress.dispatched.lowerBound + ", marked " + (w.transport?.outcomes?.marked ?? "n/a") +
         ", http 2xx " + (w.transport?.http?.okCount ?? "n/a") + "; failures recorded in db >= " + w.progress.retried.lowerBound +
         ", observed " + (w.transport ? w.transport.outcomes.retry_scheduled + w.transport.outcomes.permanent_rejection : "n/a") : "") +
-      (w.recoveredTransport?.count ? "; recovered provider timeouts " + w.recoveredTransport.count + " (max recovery " +
-        w.recoveredTransport.maxRecoveryMs + " ms, rule " + w.recoveredTransport.rule + ")" : "") +
+      (w.recoveredTransport && w.recoveredTransport.rule === RECOVERY.rule && count(w.recoveredTransport.count) && count(w.recoveredTransport.maxRecoveryMs)
+        ? "; recovered provider timeouts " + formatRecoveredTransport(w.recoveredTransport) : "") +
       (w.progress?.nested?.failureSite ? "; failure site " + failureSiteText(w.progress.nested.failureSite) : "") +
       (w.transportProblems?.length ? "; transport evidence incomplete: " + w.transportProblems.join(", ") : "") + "."),
     ...(evidence.warmup ? ["Realtime warm-up (qualification-only): " + evidence.warmup.status + "; " +
@@ -990,4 +1014,4 @@ if (require.main === module) main().catch(error => {
   process.stderr.write((safe ? message : "QUALIFICATION_HARNESS_FAILED") + "\n");
   process.exitCode = 1;
 });
-module.exports = { RECOVERY, recoveredTransport, failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };
+module.exports = { RECOVERY, recoveredTransport, recoveredTransportSummary, summarize, failureSiteText, EXPECTED_NESTED, GATE_C_MODES, GATE_B_ADMITTED, nestedProblems, progressProblems, transportProblems, workloadPasses, warmupEndMs, nestedEvidence, checkGateAEnvelope, checkEnvelope, gateAPlan, modePlan, runAggregate, scopedVerdict, browserArgs, runProbeSession, runWarmupSession, runWarmedGates, coverageOf, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, verifiedCleanup, stableWorkload };

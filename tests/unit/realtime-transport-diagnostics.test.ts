@@ -8,6 +8,9 @@ import { createSupabasePublisher } from "@/lib/server/realtime/supabasePublisher
 
 const requireLocal = createRequire(import.meta.url);
 const { createTransportDiagnostics } = requireLocal("../../scripts/cine026/transport-diagnostics.cjs");
+const { sanitizeLine } = requireLocal("../../scripts/cine026-actions/nested-stream-lines.cjs");
+const { observeLine, recoveredTransport, stableWorkload, summarize } = requireLocal("../../scripts/cine026-actions/qualification.cjs");
+const { REQUIRED } = requireLocal("../../scripts/cine026-actions/aggregate.cjs");
 
 const ROOM = "d75a3c4c-c516-4b88-9803-0261932e62ac";
 const SECRET = "synthetic-server-key";
@@ -296,4 +299,153 @@ it("a request cancelled by its deadline leaves a connection that the immediate r
   expect(second.ok).toBe(true);
   // The aborted socket was destroyed, so the retry opened a fresh connection instead of reusing it.
   expect(second.connection.reuse).toBe("new");
+});
+
+function buildQualificationState(emittedLines: string[]) {
+  const diagnostics = createTransportDiagnostics();
+  let providerTransport = 0;
+  for (const line of emittedLines) {
+    const clean = sanitizeLine(line);
+    if (!clean) continue;
+    // N2 invariant: every real diagnostic emitted by the app/outbox passes the nested sanitizer as a fixed point.
+    expect(sanitizeLine(clean)).toBe(clean);
+    if (clean === "[CINEMATCH_REALTIME_ATTEMPT_FAILURE] transport") providerTransport++;
+    diagnostics.observe(clean);
+  }
+  const zero = (keys: string) => Object.fromEntries(keys.split(" ").map(key => [key, 0]));
+  const state: Record<string, unknown> = {
+    exitCode: 0,
+    terminalMilestone: true,
+    metrics: {
+      leaseRelease: "released",
+      cleanupVerified: true,
+      counts: { ...zero("capacity escapedReset checkedOutReset idleReset lockTimeout providerTransport providerStatus"), providerTransport },
+      peaks: zero("pending poison retries oldest_pending_ms advisory_waiters idle_transactions other_role_sessions"),
+      final: zero("rooms participants votes events pending poison retries oldest_pending_ms advisory_locks advisory_waiters idle_transactions other_role_sessions other_role_nonidle_sessions"),
+    },
+  };
+  const summary = diagnostics.summary();
+  observeLine(state, "CINE026_TRANSPORT_DIAGNOSTICS " + JSON.stringify(summary));
+  return { state, summary };
+}
+
+it("AC5 offline fault injection: attempt 1 real 1500 ms timeout recovers on immediate retry 2 and passes recovered-transport-v1 end-to-end", async () => {
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("CINEMATCH_ALLOW_LOCAL_REALTIME", "true");
+  vi.stubEnv("CINEMATCH_REALTIME_DIAGNOSTICS", "1");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  let requests = 0;
+  server = createServer((_request, response) => {
+    // Request #1 hangs past the real 1500 ms publisher deadline; immediate retry #2 gets HTTP 202.
+    if (++requests === 1) return;
+    response.writeHead(202, { connection: "keep-alive" });
+    response.end();
+  });
+  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+
+  const publish = createSupabasePublisher(`http://127.0.0.1:${port}`, SECRET);
+  let dispatched = false;
+  let failureCount = 0;
+  const store = {
+    withRoomLock: async <T>(_room: string, work: (outbox: import("@/lib/server/realtime/dispatch").LockedOutbox) => Promise<T>) => work({
+      readyHead: async () => (dispatched ? undefined : { id: "evt-timeout-16", version: 16, retryCount: failureCount }),
+      markDispatched: async () => { dispatched = true; },
+      recordFailure: async () => { failureCount++; },
+    }),
+  };
+
+  expect(await dispatchPendingEvents(ROOM, store, publish)).toBe(true);
+  expect(requests).toBe(2);
+  expect(dispatched).toBe(true);
+  expect(failureCount).toBe(0);
+
+  const emitted = warn.mock.calls.map(call => call.join(" "));
+  const { state, summary } = buildQualificationState(emitted);
+  expect(summary.http).toMatchObject({ count: 1, okCount: 1, nonOkCount: 0 });
+  expect(summary.secondTryOk).toBe(1);
+  expect(summary.failures).toHaveLength(1);
+  expect(summary.failures[0]).toMatchObject({ category: "client_deadline", try: 1, version: 16 });
+  expect(summary.failures[0].outbox).toEqual([
+    expect.objectContaining({ outcome: "marked", attempt: 1, count: 1 }),
+  ]);
+
+  const rec = recoveredTransport(state);
+  expect(rec).toMatchObject({ count: 1, rule: "recovered-transport-v1" });
+  expect(rec.maxRecoveryMs).toBeLessThanOrEqual(10_000);
+  expect(stableWorkload(state)).toBe(true);
+
+  const text = summarize({
+    candidate: "3690ba9575ea8f39680a0533c38c004722dda621",
+    mode: "gate-b-only",
+    preflight: { status: "PASS" },
+    gates: { A: "NOT RUN", B: "PASS", C: "NOT RUN", D: "PASS" },
+    verdict: REQUIRED["gate-b-only"].verdict,
+    workload: [{ gate: "B", exitCode: 0, recoveredTransport: rec }],
+  });
+  expect(text).toContain("Recovered transport: 1 (max recovery ");
+  expect(text).toContain("Verdict: " + REQUIRED["gate-b-only"].verdict);
+}, 15_000);
+
+it("AC5 offline fault injection: attempt 1 socket reset recovers on immediate retry 2, while double reset fails recovered-transport-v1", async () => {
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("CINEMATCH_ALLOW_LOCAL_REALTIME", "true");
+  vi.stubEnv("CINEMATCH_REALTIME_DIAGNOSTICS", "1");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+  let mode: "recover" | "fail-both" = "recover";
+  let requests = 0;
+  server = createServer((request, response) => {
+    requests++;
+    if (mode === "fail-both" || requests === 1) {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(202);
+    response.end();
+  });
+  await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+
+  // Case 1: attempt 1 reset -> attempt 2 HTTP 202 -> PASS recovered-transport-v1.
+  const publishOk = createSupabasePublisher(`http://127.0.0.1:${port}`, SECRET);
+  let dispatched = false;
+  const storeOk = {
+    withRoomLock: async <T>(_room: string, work: (outbox: import("@/lib/server/realtime/dispatch").LockedOutbox) => Promise<T>) => work({
+      readyHead: async () => (dispatched ? undefined : { id: "evt-reset-1", version: 4, retryCount: 0 }),
+      markDispatched: async () => { dispatched = true; },
+      recordFailure: async () => {},
+    }),
+  };
+  expect(await dispatchPendingEvents(ROOM, storeOk, publishOk)).toBe(true);
+  expect(requests).toBe(2);
+  const passRun = buildQualificationState(warn.mock.calls.map(call => call.join(" ")));
+  expect(passRun.summary.secondTryOk).toBe(1);
+  expect(["connection_reset", "connection_closed"]).toContain(passRun.summary.failures[0].category);
+  expect(passRun.summary.failures[0].try).toBe(1);
+  expect(recoveredTransport(passRun.state)).toMatchObject({ count: 1, rule: "recovered-transport-v1" });
+  expect(stableWorkload(passRun.state)).toBe(true);
+
+  // Case 2: both tries reset -> outbox retry_scheduled without marked -> FAIL recovered-transport-v1.
+  warn.mockClear();
+  mode = "fail-both";
+  requests = 0;
+  const publishFail = createSupabasePublisher(`http://127.0.0.1:${port}`, SECRET);
+  let recordedFailures = 0;
+  const storeFail = {
+    withRoomLock: async <T>(_room: string, work: (outbox: import("@/lib/server/realtime/dispatch").LockedOutbox) => Promise<T>) => work({
+      readyHead: async () => ({ id: "evt-reset-2", version: 5, retryCount: recordedFailures }),
+      markDispatched: async () => {},
+      recordFailure: async () => { recordedFailures++; },
+    }),
+  };
+  expect(await dispatchPendingEvents(ROOM, storeFail, publishFail)).toBe(false);
+  expect(requests).toBe(2);
+  expect(recordedFailures).toBe(1);
+  const failRun = buildQualificationState(warn.mock.calls.map(call => call.join(" ")));
+  expect(failRun.summary.failures).toHaveLength(2);
+  expect(failRun.summary.failures.map((f: { try: number }) => f.try)).toEqual([1, 2]);
+  expect(recoveredTransport(failRun.state)).toBeNull();
+  expect(stableWorkload(failRun.state)).toBe(false);
 });
