@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const { CANDIDATE_SHA, readOutboxMetrics, runGateSequence, decideVerdict, authorize, verifyLivePR, configureStaging, observeLine, readBrowserReport, stableWorkload, verifiedCleanup } =
   require("./qualification.cjs");
 
-const sha = "ac3c72101118ec07c8314dff52010c65dc1de0e4";
+const sha = "26a01ab0f829a43e3b2da114bc93c997565a6235";
 const dispatch = {
   GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REPOSITORY: "KaisAbiyyi/cinemania",
   GITHUB_REF: "refs/heads/main", GITHUB_RUN_ATTEMPT: "1", DISPATCH_SHA: sha,
