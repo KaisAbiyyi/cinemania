@@ -20,6 +20,7 @@ const { assertLocalStack } = require("../../scripts/local-supabase/runtime.cjs")
 const { validateCommit, assertNoCloudTargetEnv } = require("../../scripts/local-supabase/safety.cjs");
 const { parseEnvFile, STACK_ENV_PATH } = require("../../scripts/local-supabase/generate-env.cjs");
 const { loadHostedStaging, assertEmptyHostedApplication } = require("../hosted-supabase/environment.cjs");
+const { createOutboxMetricsCollector } = require("../../scripts/cine026/outbox-metrics.cjs");
 
 const DEFAULT_APP_COMMIT = execFileSync("git", ["-C", REPO_ROOT, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const PORT_1 = 3101;
@@ -160,7 +161,28 @@ async function warmRestartedInstance({ origin, roomId, cookie }) {
   return { routeStatus: route.status, routeMs: route.ms, readStatus: read.status, readMs: read.ms };
 }
 
-function spawnNextInstance({ cwd, port, env }) {
+function forwardLines(stream, onLine, onChunk) {
+  let buffer = "";
+  stream.on("data", (chunk) => {
+    const text = chunk.toString();
+    onChunk(text);
+    if (!onLine) return;
+    buffer += text;
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      onLine(buffer.slice(0, newline).replace(/\r$/, ""));
+      buffer = buffer.slice(newline + 1);
+    }
+  });
+  stream.on("end", () => {
+    if (onLine && buffer.length > 0) {
+      onLine(buffer.replace(/\r$/, ""));
+      buffer = "";
+    }
+  });
+}
+
+function spawnNextInstance({ cwd, port, env, onLine }) {
   const nextBin = path.join(cwd, "node_modules", "next", "dist", "bin", "next");
   const parentGuard = path.join(__dirname, "next-dev-parent-guard.cjs");
   const child = spawn(process.execPath, ["--require", parentGuard, nextBin, "dev", "--turbopack", "-p", String(port), "-H", "127.0.0.1"], {
@@ -170,8 +192,8 @@ function spawnNextInstance({ cwd, port, env }) {
   });
   const closed = new Promise(resolve => child.once("close", () => resolve(true)));
   let logs = "";
-  child.stdout.on("data", (d) => { logs = (logs + d.toString()).slice(-4000); });
-  child.stderr.on("data", (d) => { logs = (logs + d.toString()).slice(-4000); });
+  forwardLines(child.stdout, onLine, (text) => { logs = (logs + text).slice(-4000); });
+  forwardLines(child.stderr, onLine, (text) => { logs = (logs + text).slice(-4000); });
   return { child, closed, getLogs: () => logs };
 }
 
@@ -194,13 +216,13 @@ async function stopChild(proc) {
   }
 }
 
-function spawnWorker({ cwd, env }) {
+function spawnWorker({ cwd, env, onLine }) {
   const child = spawn(process.execPath, ["--conditions=react-server", "--import", "tsx", "scripts/realtime-worker.ts"], {
     cwd, env: { ...env, CINEMATCH_OUTBOX_POLL_MS: "100" }, stdio: ["ignore", "pipe", "pipe"],
   });
   let logs = "";
-  child.stdout.on("data", d => { logs = (logs + d.toString()).slice(-2000); });
-  child.stderr.on("data", d => { logs = (logs + d.toString()).slice(-2000); });
+  forwardLines(child.stdout, onLine, (text) => { logs = (logs + text).slice(-2000); });
+  forwardLines(child.stderr, onLine, (text) => { logs = (logs + text).slice(-2000); });
   return { child, getLogs: () => logs };
 }
 
@@ -438,6 +460,11 @@ async function main() {
   let proc1 = null;
   let proc2 = null;
   let worker1 = null, worker2 = null, browser = null;
+  let monitorDb = null;
+  let monitorActive = false;
+  let monitorLoop = null;
+  const outboxMetrics = createOutboxMetricsCollector();
+  const onChildLine = (line) => outboxMetrics.observeLogLine(line);
   const wsClients = [];
   const createdRoomIds = [];
   const db = new Client(hosted ? hosted.pgConfig : {
@@ -500,6 +527,7 @@ async function main() {
       ...process.env,
       NODE_ENV: "development",
       CINEMATCH_ALLOW_LOCAL_REALTIME: "true",
+      CINEMATCH_REALTIME_DIAGNOSTICS: "1",
       DATABASE_URL: databaseUrl,
       SUPABASE_URL: supabaseUrl,
       SUPABASE_SECRET_KEY: stackEnv.SERVICE_ROLE_KEY,
@@ -517,11 +545,53 @@ async function main() {
 
     const origin1 = `http://127.0.0.1:${PORT_1}`;
     const origin2 = `http://127.0.0.1:${PORT_2}`;
-    proc1 = spawnNextInstance({ cwd: inst1Dir, port: PORT_1, env: { ...baseAppEnv, PORT: String(PORT_1) } });
-    proc2 = spawnNextInstance({ cwd: inst2Dir, port: PORT_2, env: { ...baseAppEnv, PORT: String(PORT_2) } });
+    proc1 = spawnNextInstance({ cwd: inst1Dir, port: PORT_1, env: { ...baseAppEnv, PORT: String(PORT_1) }, onLine: onChildLine });
+    proc2 = spawnNextInstance({ cwd: inst2Dir, port: PORT_2, env: { ...baseAppEnv, PORT: String(PORT_2) }, onLine: onChildLine });
     await Promise.all([waitForServer(origin1, 90000), waitForServer(origin2, 90000)]);
 
     await db.connect();
+    // On local Docker runs, attach a passive read-only sampler to separate oldest_pending_ms
+    // from continuous_pending_ms and track retry/poison counts without adding sessions on hosted staging.
+    async function sampleOutboxState(client) {
+      if (!createdRoomIds.length) return;
+      const res = await client.query(
+        `SELECT
+           count(*) FILTER (WHERE NOT dispatched AND NOT poison)::int AS pending,
+           count(*) FILTER (WHERE poison)::int AS poison_count,
+           COALESCE(sum(retry_count), 0)::int AS retry_count,
+           COALESCE(EXTRACT(EPOCH FROM clock_timestamp() - min(created_at) FILTER (WHERE NOT dispatched AND NOT poison)) * 1000, 0)::float8 AS oldest_pending_ms
+         FROM public.room_events
+         WHERE room_id = ANY($1::uuid[])`,
+        [createdRoomIds],
+      );
+      const row = res.rows[0];
+      if (row) {
+        outboxMetrics.observeDbSample({
+          pending: row.pending,
+          oldestPendingMs: row.oldest_pending_ms,
+          retryCount: row.retry_count,
+          poisonCount: row.poison_count,
+        });
+      }
+    }
+    if (!hosted) {
+      monitorDb = new Client({
+        host: "127.0.0.1",
+        port: 55432,
+        user: "supabase_admin",
+        password: stackEnv.POSTGRES_PASSWORD,
+        database: "postgres",
+        connectionTimeoutMillis: 5000,
+      });
+      await monitorDb.connect();
+      monitorActive = true;
+      monitorLoop = (async () => {
+        while (monitorActive) {
+          try { await sampleOutboxState(monitorDb); } catch { /* passive local sampler */ }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      })();
+    }
     // New autonomous workers scan all public pending rows; refuse a developer
     // database containing rooms beyond the two explicit GH-52 synthetic seeds.
     if (hosted) await assertEmptyHostedApplication(db);
@@ -530,8 +600,8 @@ async function main() {
     assert.equal(unknownRooms.rows[0].n, 0, "Synthetic-only qualification refused: unknown existing rooms");
     // The deployment contract requires autonomous workers during normal traffic,
     // too: a transient HTTP fast-path publish failure must be retried without GET.
-    worker1 = spawnWorker({ cwd: inst1Dir, env: baseAppEnv });
-    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv });
+    worker1 = spawnWorker({ cwd: inst1Dir, env: baseAppEnv, onLine: onChildLine });
+    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv, onLine: onChildLine });
     await Promise.all([waitForWorker(worker1), waitForWorker(worker2)]);
 
     // 4. Test A: Host creates room on Instance 1, Guest joins on Instance 2
@@ -759,8 +829,8 @@ async function main() {
     assert.equal(await crashAfterAuthorityCommit({ cwd: inst1Dir, env: baseAppEnv, roomId: room2.roomId, actorParticipantId: actor, sortBy: "vote_average.desc" }), 6);
     const firstCommitReceiptAt = performance.now();
     assert.equal((await db.query("SELECT dispatched FROM public.room_events WHERE room_id=$1 AND version=6", [room2.roomId])).rows[0].dispatched, false);
-    worker1 = spawnWorker({ cwd: inst1Dir, env: baseAppEnv });
-    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv });
+    worker1 = spawnWorker({ cwd: inst1Dir, env: baseAppEnv, onLine: onChildLine });
+    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv, onLine: onChildLine });
     await Promise.all([waitForWorker(worker1), waitForWorker(worker2)]);
     const recoveredFirst = await guest2WsB.waitForVersion(6);
     await waitForAcknowledgement(db, room2.roomId, 6);
@@ -774,7 +844,7 @@ async function main() {
     assert.equal(await crashAfterAuthorityCommit({ cwd: inst1Dir, env: baseAppEnv, roomId: room2.roomId, actorParticipantId: actor, sortBy: "popularity.desc" }), 7);
     const secondCommitReceiptAt = performance.now();
     assert.equal((await db.query("SELECT dispatched FROM public.room_events WHERE room_id=$1 AND version=7", [room2.roomId])).rows[0].dispatched, false);
-    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv });
+    worker2 = spawnWorker({ cwd: inst2Dir, env: baseAppEnv, onLine: onChildLine });
     await waitForWorker(worker2);
     const recoveredSecond = await guest2WsB.waitForVersion(7);
     await waitForAcknowledgement(db, room2.roomId, 7);
@@ -794,7 +864,7 @@ async function main() {
     }));
     // HTTP resumes only AFTER autonomous recovery has been observed over WS.
     guest2WsB.resumeRenewal();
-    proc1 = spawnNextInstance({ cwd: inst1Dir, port: PORT_1, env: { ...baseAppEnv, PORT: String(PORT_1) } });
+    proc1 = spawnNextInstance({ cwd: inst1Dir, port: PORT_1, env: { ...baseAppEnv, PORT: String(PORT_1) }, onLine: onChildLine });
     await waitForServer(origin1, 90000);
     // The first measured request must not also pay the restarted dev server's compile and pool cold start.
     console.log("CINE026_STEP8_WARMUP " + JSON.stringify(await warmRestartedInstance({ origin: origin1, roomId: room2.roomId, cookie: host2Cookie })));
@@ -839,6 +909,13 @@ async function main() {
       latenciesMs.push(wsEvent.receivedAtMs - t0);
     }
     const sorted = [...latenciesMs].sort((a, b) => a - b);
+    await sampleOutboxState(db);
+    outboxMetrics.recordPrivateWsLatency(latenciesMs, {
+      uiPollFallbackUsed: false,
+      appHttpReadsDuringWindow: 0,
+    });
+    const separatedOutboxMetrics = outboxMetrics.summary();
+    console.log("CINE063_OUTBOX_METRICS " + JSON.stringify(separatedOutboxMetrics));
 
     console.log(
       JSON.stringify(
@@ -860,6 +937,7 @@ async function main() {
           autonomousNoTrafficRecovery: true,
           dispatcherRestartRecovered: true,
           concurrentDispatcherProcesses: 2,
+          outboxMetrics: separatedOutboxMetrics,
           latencySamplesMs: latenciesMs.map(value => Number(value.toFixed(3))),
           latencyAuthRenewals,
           latencyMs: {
@@ -892,6 +970,9 @@ async function main() {
     } catch (diagError) { console.error("Outbox diagnostics unavailable:", diagError.message); }
     throw err;
   } finally {
+    monitorActive = false;
+    if (monitorLoop) await monitorLoop.catch(() => {});
+    if (monitorDb) await monitorDb.end().catch(() => {});
     if (browser) await browser.close();
     await Promise.all([stopChild(worker1), stopChild(worker2)]);
     await Promise.allSettled(wsClients.map((c) => c.removeAllChannels()));
