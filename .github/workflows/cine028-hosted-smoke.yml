@@ -1,0 +1,114 @@
+name: CINE-028 hosted staging smoke (owner-gated)
+
+# Stage B of CINE-028. Plays 2-5 player rooms through two production `next start` instances and the
+# outbox worker against the owner-designated staging Supabase project, with real Realtime delivery,
+# cross-room isolation, a read-only sweep dry-run, an OBS privacy scan and retention-compliant cleanup.
+#
+# Safety:
+# - The staging job runs only on a manual dispatch from `main`, first attempt, with the exact project ref
+#   and explicit exclusive-window consent, inside the protected `cine026-staging` environment (its
+#   required reviewers approve each run).
+# - It never applies migrations and refuses to start if the tenant holds rooms of unknown ownership.
+# - It shares the CINE-026 hosted harness concurrency group and advisory lease, so they never overlap.
+# - Staging secrets are exposed to the single smoke step only; the build step gets public values only.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cine028-hosted-smoke.yml
+      - scripts/cine028/**
+  workflow_dispatch:
+    inputs:
+      project:
+        description: Exact designated staging project ref
+        required: true
+        type: string
+      exclusive:
+        description: Confirm an exclusive staging window for this invocation
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Validate smoke harness without staging access
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - name: Install dependencies (reproducible clean)
+        run: npm ci
+      - name: Harness guard self-test (no network, no credentials)
+        run: node scripts/cine028/hosted-smoke.cjs --self-test
+      - name: Check dispatch consent
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          DISPATCH_PROJECT: ${{ inputs.project }}
+          DISPATCH_EXCLUSIVE: ${{ inputs.exclusive }}
+          DISPATCH_REF: ${{ github.ref }}
+        run: |
+          [ "$DISPATCH_REF" = "refs/heads/main" ] || { echo "DISPATCH_REF_NOT_MAIN"; exit 1; }
+          [ "$DISPATCH_PROJECT" = "dmrbticnsczhyaiftrar" ] || { echo "DISPATCH_PROJECT_MISMATCH"; exit 1; }
+          [ "$DISPATCH_EXCLUSIVE" = "true" ] || { echo "EXCLUSIVE_WINDOW_NOT_CONFIRMED"; exit 1; }
+          echo "CINE028_DISPATCH_CONSENT_OK"
+
+  smoke:
+    name: Smoke on designated staging
+    needs: verify
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository == 'KaisAbiyyi/cinemania' &&
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      inputs.exclusive && inputs.project == 'dmrbticnsczhyaiftrar'
+    environment: cine026-staging
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: cinemania-dmrbticnsczhyaiftrar-hosted-qualification
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+      - name: Install dependencies (reproducible clean)
+        run: npm ci
+      - name: Build Next.js (public values only; no staging secret in the build)
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://dmrbticnsczhyaiftrar.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          NEXT_PUBLIC_TMDB_POSTER_URL: https://image.tmdb.org/t/p
+          NEXT_PUBLIC_IMAGE_BASE_URL: https://image.tmdb.org/t/p
+          TMDB_API_RAT: synthetic-cine028-build-placeholder
+        run: npm run build
+      - name: Run hosted smoke (2-5 players, real Realtime, isolation, sweep dry-run, cleanup)
+        env:
+          CINE028_STAGING_PROJECT: ${{ inputs.project }}
+          CINE028_EXCLUSIVE_WINDOW: ${{ inputs.exclusive }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_PG_HOST: ${{ vars.SUPABASE_PG_HOST }}
+          SUPABASE_PG_USER: ${{ vars.SUPABASE_PG_USER }}
+          SUPABASE_PG_PASSWORD: ${{ secrets.SUPABASE_PG_PASSWORD }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_JWT_SECRET: ${{ secrets.SUPABASE_JWT_SECRET }}
+        run: node scripts/cine028/hosted-smoke.cjs --out "$RUNNER_TEMP/cine028-hosted-smoke.json"
+      - name: Upload redacted smoke report (non-PII)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cine028-hosted-smoke-${{ github.run_id }}
+          path: ${{ runner.temp }}/cine028-hosted-smoke.json
+          if-no-files-found: warn
+          retention-days: 30
