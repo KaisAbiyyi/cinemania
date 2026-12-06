@@ -108,9 +108,10 @@ jobs:
       - name: Start loopback-only Supabase and apply exact-HEAD migrations
         run: npm --prefix scripts/local-supabase run start -- --commit "$GITHUB_SHA"
 
-      - name: Qualify real local Realtime authorization and two-instance recovery
+      - name: Qualify real local Realtime authorization, outbox worker faults, and two-instance recovery
         run: |
           npm --prefix scripts/local-supabase run test:rls-ws
+          node --conditions=react-server --import tsx tests/local-supabase/outbox-worker-qualification.ts
           npm --prefix scripts/local-supabase run test:two-instances
 
       - name: Stop isolated Supabase stack
