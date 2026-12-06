@@ -1,0 +1,263 @@
+{
+  "schemaVersion": "1.0.0",
+  "executedAtUtc": "2026-12-06T05:27:00Z..05:36:17Z",
+  "evaluatedSha": "a5211dd63d372ba127d8a74d8189ac15633ae284",
+  "baselineSha": "a7b93e9b44d56ea50bb877ef47660e8bb021d358",
+  "environment": {
+    "os": "Windows 11 x64 (local clean detached clone in %TEMP%, removed after run)",
+    "node": "v24.22.3",
+    "npm": "11.11.1",
+    "git": "2.56.0.windows.4",
+    "gh": "2.94.0",
+    "postgresqlLocal": "PostgreSQL 18 (disposable initdb cluster on 127.0.0.1, removed after run)"
+  },
+  "sourceInventoryComparison": {
+    "countingRule": "git ls-tree -r --name-only <SHA>: tracked files, src/app/**/page.tsx, src/app/api/**/route.ts, *.{test,spec}.{ts,tsx,js,jsx,cjs,mjs}, src/db/migrations/*.sql",
+    "baseline_a7b93e9b": {
+      "trackedFiles": 224,
+      "pageFiles": 29,
+      "apiRouteFiles": 27,
+      "testAndSpecFiles": 0,
+      "sqlMigrationFiles": 0,
+      "githubWorkflowFiles": 0
+    },
+    "currentMain_a5211dd6": {
+      "trackedFiles": 568,
+      "srcFiles": 306,
+      "pageFiles": 36,
+      "apiRouteFiles": 43,
+      "testAndSpecFiles": 99,
+      "postgresMigrationFiles": 12,
+      "sqliteMigrationFiles": 8,
+      "githubWorkflowFiles": 3
+    }
+  },
+  "checks": [
+    {
+      "name": "clean-npm-ci",
+      "command": "npm ci",
+      "exitCode": 0,
+      "verdict": "PASS",
+      "summary": "Added 515 packages cleanly on Node v24.22.3 / npm 11.11.1"
+    },
+    {
+      "name": "lint",
+      "command": "npm run lint",
+      "exitCode": 0,
+      "durationMs": 35671,
+      "verdict": "PASS",
+      "summary": "ESLint 9 flat config clean (0 errors)"
+    },
+    {
+      "name": "typecheck",
+      "command": "npm run typecheck",
+      "exitCode": 0,
+      "durationMs": 19657,
+      "verdict": "PASS",
+      "summary": "tsc --noEmit 0 errors"
+    },
+    {
+      "name": "unit-tests",
+      "command": "npm run test:unit",
+      "exitCode": 0,
+      "durationMs": 19076,
+      "verdict": "PASS",
+      "summary": "47 test files passed (47), 520 tests passed (520)"
+    },
+    {
+      "name": "integration-tests",
+      "command": "npm run test:integration",
+      "exitCode": 0,
+      "durationMs": 6360,
+      "verdict": "PASS",
+      "summary": "17 test files passed (17), 141 tests passed (141); CINE-008 microbenchmark 150->2 upstream calls"
+    },
+    {
+      "name": "mutation-test",
+      "command": "npm run test:mutation",
+      "exitCode": 0,
+      "durationMs": 2241,
+      "verdict": "PASS",
+      "summary": "1 test file passed (1), 1 test passed (1)"
+    },
+    {
+      "name": "production-build",
+      "command": "npm run build (with CI build sentinels)",
+      "exitCode": 0,
+      "durationMs": 37904,
+      "verdict": "PASS",
+      "summary": "Next.js 16.4.5 production build succeeded"
+    },
+    {
+      "name": "bundle-secret-scan",
+      "command": "npm run test:bundle-secrets (CINEMATCH_REQUIRE_BUNDLE_SENTINELS=true)",
+      "exitCode": 0,
+      "durationMs": 2474,
+      "verdict": "PASS",
+      "summary": "2/2 tests passed; 54 client JS chunks scanned, 0 secret leaks"
+    },
+    {
+      "name": "cine028-pg18-migrations",
+      "command": "npm run test:cine028:migrations",
+      "exitCode": 0,
+      "durationMs": 28721,
+      "verdict": "PASS",
+      "summary": "Fresh 001->006, 9/9 RLS/retention/cascade assertions, rollback 006->001, re-apply fingerprint match, cluster removed (PASS)"
+    },
+    {
+      "name": "cine028-pg18-two-instance-rehearsal",
+      "command": "npm run test:cine028:rehearsal",
+      "exitCode": 0,
+      "durationMs": 33141,
+      "verdict": "PASS",
+      "summary": "verdict=PASS, twoInstance=PASS, providerOutage=PASS, expiredCleanup=PASS, observability=PASS, cluster removed"
+    },
+    {
+      "name": "e2e-main",
+      "command": "npm run test:e2e -- --grep-invert \"CINE-023 real create / invite / lobby workflow\"",
+      "exitCode": 0,
+      "durationMs": 92093,
+      "verdict": "PASS",
+      "summary": "64/64 Chromium Playwright E2E tests passed"
+    },
+    {
+      "name": "e2e-cine023",
+      "command": "npm run test:e2e -- --grep \"CINE-023 real create / invite / lobby workflow\"",
+      "exitCode": 0,
+      "durationMs": 22361,
+      "verdict": "PASS",
+      "summary": "7/7 CINE-023 2-to-5 browser workflow E2E tests passed"
+    },
+    {
+      "name": "e2e-cine026-mocked-3-engines",
+      "command": "npm run test:e2e -- --config=playwright.cine026.mocked.config.ts",
+      "exitCode": 0,
+      "durationMs": 72054,
+      "verdict": "PASS",
+      "summary": "27/27 Playwright E2E tests passed across Chromium, Firefox, and WebKit"
+    },
+    {
+      "name": "npm-audit-prod",
+      "command": "npm audit --omit=dev --json",
+      "exitCode": 0,
+      "verdict": "PASS",
+      "summary": "0 production dependency vulnerabilities",
+      "vulnerabilities": {
+        "info": 0,
+        "low": 0,
+        "moderate": 0,
+        "high": 0,
+        "critical": 0,
+        "total": 0
+      }
+    },
+    {
+      "name": "npm-audit-all",
+      "command": "npm audit --json",
+      "exitCode": 1,
+      "verdict": "FAIL (dev-only advisories)",
+      "summary": "16 devDependencies vulnerabilities (1 critical cross-spawn, 5 high, 8 moderate, 2 low under eslint/@typescript-eslint)",
+      "vulnerabilities": {
+        "info": 0,
+        "low": 2,
+        "moderate": 8,
+        "high": 5,
+        "critical": 1,
+        "total": 16
+      },
+      "affectedDevPackages": [
+        "@eslint/plugin-kit",
+        "@humanfs/node",
+        "@typescript-eslint/eslint-plugin",
+        "@typescript-eslint/parser",
+        "@typescript-eslint/type-utils",
+        "@typescript-eslint/typescript-estree",
+        "@typescript-eslint/utils",
+        "ajv",
+        "brace-expansion",
+        "cross-spawn",
+        "eslint",
+        "flatted",
+        "js-yaml",
+        "minimatch",
+        "typescript-eslint",
+        "ws"
+      ]
+    },
+    {
+      "name": "local-supabase-docker-realtime",
+      "command": "GitHub Actions CI run 47611647770 (exact main SHA a5211dd6)",
+      "exitCode": 0,
+      "verdict": "PASS (GitHub-hosted CI; local Docker run NOT RUN here)",
+      "summary": "Verified green on GitHub Actions CI run https://github.com/KaisAbiyyi/cinemania/actions/runs/47611647770"
+    }
+  ],
+  "negativeCaseReproductions": {
+    "negA_historicalBaselineCINE001": {
+      "targetSha": "a7b93e9b44d56ea50bb877ef47660e8bb021d358",
+      "command": "npm ci --ignore-scripts --no-audit --no-fund (isolated tmpdir with baseline package.json + package-lock.json)",
+      "exitCode": 1,
+      "expectedFailureReproduced": true,
+      "observedError": "npm error code ERESOLVE — peer react@\"^18.0.0\" from cmdk@1.0.0 vs react@19.3.1"
+    },
+    "negB_bundleSecretScannerSensitivity": {
+      "description": "Injected inert synthetic marker into disposable copy of .next/static/chunks/*.js in literal, URL-encoded, and Base64 encodings.",
+      "cleanControl": {
+        "ok": true,
+        "scanned": 54
+      },
+      "poisoned": [
+        {
+          "injected": "literal",
+          "detected": true,
+          "detectedKind": "literal"
+        },
+        {
+          "injected": "url-encoded",
+          "detected": true,
+          "detectedKind": "url-encoded"
+        },
+        {
+          "injected": "base64",
+          "detected": true,
+          "detectedKind": "base64"
+        }
+      ],
+      "expectedFailuresReproduced": true
+    },
+    "negC_productionFailClosedAndCsrf": {
+      "description": "Started production next start from clean checkout without DATABASE_URL and without CINEMATCH_CAPABILITY_SECRET; sent cross-origin POST and room API requests.",
+      "missingDatabaseUrl": {
+        "pageStatus": 200,
+        "postRoom": {
+          "status": 500,
+          "body": "{\"error\":\"DURABLE_STORE_UNCONFIGURED\",\"message\":\"Shared PostgreSQL database configuration is required in production.\"}"
+        },
+        "unauthGet": {
+          "status": 500,
+          "body": "{\"error\":\"DURABLE_STORE_UNCONFIGURED\",\"message\":\"Shared PostgreSQL database configuration is required in production.\"}"
+        },
+        "csrfBad": {
+          "status": 403,
+          "body": "{\"error\":\"CSRF_FORBIDDEN\",\"message\":\"Request Origin does not match server origin.\"}"
+        }
+      },
+      "missingCapabilitySecretAndDb": {
+        "pageStatus": 200,
+        "postRoom": {
+          "status": 500,
+          "body": "{\"error\":\"CAPABILITY_SECRET_MISSING\",\"message\":\"Server capability secret is not configured.\"}"
+        },
+        "unauthGet": {
+          "status": 500,
+          "body": "{\"error\":\"DURABLE_STORE_UNCONFIGURED\",\"message\":\"Shared PostgreSQL database configuration is required in production.\"}"
+        },
+        "csrfBad": {
+          "status": 403,
+          "body": "{\"error\":\"CSRF_FORBIDDEN\",\"message\":\"Request Origin does not match server origin.\"}"
+        }
+      },
+      "expectedFailuresReproduced": true
+    }
+  }
+}
