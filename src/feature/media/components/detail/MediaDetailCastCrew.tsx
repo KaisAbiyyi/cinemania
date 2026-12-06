@@ -33,7 +33,7 @@ const MediaDetailCastCrew: FC<MediaDetailCastCrewProps> = ({ data, mediaType, me
 
     const crew = Array.isArray(data?.crew) ? data.crew : [];
     const director = crew.find((person) => person.job === "Director");
-    const creators = !isMovie && "created_by" in mediaData ? mediaData.created_by : [];
+    const creators = !isMovie && "created_by" in mediaData ? mediaData.created_by ?? [] : [];
 
     // Ambil semua kru dari departemen Writing
     const writers = crew.filter((person) => person.department === "Writing");
