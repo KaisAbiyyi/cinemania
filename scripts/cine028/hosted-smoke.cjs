@@ -89,6 +89,42 @@ async function subscribe({ origin, roomId, cookie, topicRoomId = roomId, publish
   return { state, received, close };
 }
 
+// The realtime capability lives 60 s (mintSupabaseRealtimeJwt ttlSeconds: 60). Like the browser client
+// (src/lib/realtime/roomRealtime.ts), renew make-before-break: open a fresh channel with a new token, then
+// retire the old one, never pushing a token into a joined channel. Hints from every slot are merged.
+const RENEW_AFTER_MS = 40_000;
+async function liveSubscriber(opts) {
+  const received = [];
+  const states = [];
+  let current = await subscribe(opts);
+  states.push(current.state);
+  const pipe = (slot) => { const push = slot.received.push.bind(slot.received); slot.received.push = (...items) => { received.push(...items); return push(...items); }; };
+  received.push(...current.received);
+  pipe(current);
+  let closed = false;
+  let renewing = Promise.resolve();
+  const timer = setInterval(() => {
+    if (closed) return;
+    renewing = renewing.then(async () => {
+      if (closed) return;
+      const next = await subscribe(opts);
+      states.push(next.state);
+      if (next.state !== "SUBSCRIBED") { await next.close(); return; }
+      received.push(...next.received);
+      pipe(next);
+      const old = current;
+      current = next;
+      await old.close();
+    }).catch(() => { states.push("RENEW_FAILED"); });
+  }, RENEW_AFTER_MS);
+  return {
+    get state() { return states[0]; },
+    states,
+    received,
+    close: async () => { closed = true; clearInterval(timer); await renewing; await current.close(); },
+  };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const outIdx = args.indexOf("--out");
@@ -176,6 +212,7 @@ async function main() {
       const result = await playRoomWithSubscribers({ size, origins, label, sensitive, outboxQuery, publishableKey, created, foreignFrom });
       if (result.foreign) isolation.push(result.foreign);
       rooms.push(result);
+      report.progress = rooms.map((r) => ({ size: r.size, finalVersion: r.finalVersion, hintsPerSubscriber: r.hintsPerSubscriber }));
     }
     report.twoInstance = { verdict: "PASS", rooms: rooms.map((r) => { const c = R.withoutRoomId(r); delete c.foreign; return c; }) };
     report.crossRoomIsolation = { verdict: "PASS", checks: isolation };
@@ -253,18 +290,22 @@ async function main() {
 async function playRoomWithSubscribers({ size, origins, label, sensitive, outboxQuery, publishableKey, created, foreignFrom }) {
   const subscribers = [];
   let foreign = null;
-  const onMember = async ({ roomId, origin, cookie, host }) => {
-    if (host) {
-      created.push(roomId); // recorded before anything else can fail, so cleanup always sees it
-      if (foreignFrom) foreign = await subscribe({ ...foreignFrom, topicRoomId: roomId, publishableKey });
+  const onMember = async ({ roomId, host }) => {
+    if (host) created.push(roomId); // recorded before anything else can fail, so cleanup always sees it
+  };
+  // Subscribe right before the first vote: every vote hint, including the final MATCHED version, is then
+  // delivered while the capability is fresh, and the per-IP realtime-token budget (24/60 s) is respected.
+  const beforeVotes = async ({ roomId, members }) => {
+    if (foreignFrom) foreign = await liveSubscriber({ ...foreignFrom, topicRoomId: roomId, publishableKey });
+    for (const m of members) {
+      const sub = await liveSubscriber({ origin: m.origin, roomId, cookie: m.cookie, publishableKey });
+      subscribers.push(sub);
+      assert.equal(sub.state, "SUBSCRIBED", `private channel subscribe (${sub.state})`);
     }
-    const sub = await subscribe({ origin, roomId, cookie, publishableKey });
-    assert.equal(sub.state, "SUBSCRIBED", `private channel subscribe (${sub.state})`);
-    subscribers.push(sub);
   };
   let result;
   try {
-    result = await R.playRoom({ size, origins, label, sensitive, outboxQuery, onMember });
+    result = await R.playRoom({ size, origins, label, sensitive, outboxQuery, onMember, beforeVotes });
   } catch (error) {
     for (const s of subscribers) await s.close();
     if (foreign) await foreign.close();
@@ -272,7 +313,12 @@ async function playRoomWithSubscribers({ size, origins, label, sensitive, outbox
   }
   try {
     await R.waitFor(async () => (await outboxQuery(result.roomId)).pending === 0, { timeoutMs: 60000, intervalMs: 500, label: "outbox drained to hosted Realtime" });
-    await R.waitFor(() => subscribers.every((s) => s.received.some((p) => p && p.version === result.finalVersion)), { timeoutMs: 30000, intervalMs: 250, label: "final version delivered to every subscriber" });
+    try {
+      await R.waitFor(() => subscribers.every((s) => s.received.some((p) => p && p.version === result.finalVersion)), { timeoutMs: 30000, intervalMs: 250, label: "final version delivered to every subscriber" });
+    } catch (error) {
+      const detail = subscribers.map((s) => ({ states: s.states, versions: s.received.map((p) => p && p.version) }));
+      throw new Error(`${error.message}; room size ${size}, finalVersion ${result.finalVersion}, subscribers ${JSON.stringify(detail)}`);
+    }
     for (const s of subscribers) {
       assert.ok(s.received.every((p) => p && Object.keys(p).sort().join() === "roomId,version" && p.roomId === result.roomId), "hint payload is {roomId, version} of this room only");
     }

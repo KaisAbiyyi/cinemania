@@ -161,7 +161,9 @@ async function api(origin, pathname, { method = "GET", cookie, body } = {}) {
 // ---------------------------------------------------------------- scenario A / B core
 // `onMember` (optional, used by the hosted smoke) runs once per member right after its cookie exists and
 // before any vote, e.g. to open a live Realtime subscriber. The local rehearsal does not pass it.
-async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDispatchLive, onMember }) {
+// `beforeVotes` (optional) runs once after the deck is visible and right before the first vote, with the
+// members' { origin, cookie } list.
+async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDispatchLive, onMember, beforeVotes }) {
   const [a, b] = origins;
   const result = { size, label };
   const create = await api(a, "/api/rooms", { method: "POST", body: { displayName: `${label} host` } });
@@ -213,6 +215,7 @@ async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDi
   assert.equal(snapshot.json.room.status, "ACTIVE");
   assert.equal(snapshot.json.room.deck.length, 20, "20-title server deck");
   const candidate = snapshot.json.room.deck[0];
+  if (beforeVotes) await beforeVotes({ roomId: room.roomId, members: members.map((m) => ({ origin: m.origin, cookie: m.cookie })) });
   let finalVersion = 0;
   for (const [i, m] of members.entries()) {
     const operationId = crypto.randomUUID();
