@@ -82,9 +82,11 @@ The evidence also carries `coverage: { warmPathAcceptance, coldPathRecovery }`, 
 
 Limitation: the warm-up is performed once, before Gate A. Hosted gates keep browser clients connected, which keeps the tenant running, and the earlier Gate A-only run took about 3.5 minutes from start to cleanup. Provider logs showed a tenant ending about 10 minutes after it started with no connected users. If the tenant went idle between gates, a later transport failure is still reported by the existing diagnostics and still fails the gate. It is never masked.
 
-### Cold-path recovery (separate criterion, design only, not implemented)
+### Cold-path recovery (separate criterion; SLO adopted 2026-12-06 under GH-81)
 
-Cold-path recovery asks what a user experiences when the first room event after tenant idle is published. It is a different question from warm-path correctness and needs its own run: a future infrastructure PR would add a mode that deliberately skips the warm-up and runs one scenario against a tenant confirmed shut down in `realtime_logs`. This document defines what that run must record. It does **not** set a service-level objective.
+> **Status update (2026-12-06):** Owner approved the formal Cold-Path Recovery SLO (`Option 1A + Option 2A`) and closed [Issue #81](https://github.com/KaisAbiyyi/cinemania/issues/81#issuecomment-7456237042) based on Phase A (`PR #115`) and Phase B (`n = 3` hosted `cold-start-probe` samples). See the dedicated **GH-81 Cold-Path Recovery SLO** section at the end of this document. Warm-path gate verdicts (`gate-a-only`, `gate-b-only`, `gate-c-*`) still keep `coldPathRecovery: "NOT QUALIFIED"` because those modes explicitly warm the tenant first.
+
+Cold-path recovery asks what a user experiences when the first room event after tenant idle is published. It is a different question from warm-path correctness and is measured separately via `cold-start-probe` plus offline outbox retry tests. The original design criteria below remain the measurement baseline:
 
 | Measure | Definition | Existing evidence source |
 | --- | --- | --- |
@@ -314,3 +316,17 @@ Tabel berikut merangkum perbandingan bukti historis dari artefak GitHub Actions 
 | Penahanan lock & pool (`capacity`, `peakOtherSess`, `peakAdvWait`, `lockTimeout`) | `capacity = 0`, `peakOtherSess = 4–7`, `peakAdvWait = 0–4`, `lockTimeout = 4–210` (`oldest_pending_ms` puncak 6,85–22,38 s bergantung RTT lintas-wilayah) | `capacity = 0`, `peakOtherSess = 5–7`, `peakAdvWait = 0–3`, `lockTimeout = 6–207` (`oldest_pending_ms` puncak 8,11–17,82 s; `continuousPendingMs` 0–6,27 s). Batas teoretis penahanan lock saat stall: maks 2 × 1500 ms sekali per jendela cooldown 5 s | **PASS jalur normal (tanpa regresi)**; perilaku lock/pool saat stall nyata di staging tetap `NOT VERIFIED` |
 
 **Keterbatasan yang dinyatakan secara jujur:** Karena tidak ada satu pun real stall provider yang muncul pada kelima run hosted `3690ba9`, keberhasilan warm-path `3690ba9` **bukan** bukti bahwa stall provider hilang dan **tidak** menguji alur retry `#102` maupun aturan `recovered-transport-v1` (`#103`) di staging nyata. Verifikasi end-to-end alur `#102` + `#103` (termasuk sanitizer `nested-stream-lines.cjs` N2, perilaku resolusi 1 `marked` per `(room, version)` N3, dan pelaporan eksplisit `Recovered transport` di ringkasan/agregasi tanpa mengubah string verdict parser `aggregate.cjs` N4) dijalankan secara offline melalui uji fault-injection loopback pada `tests/unit/realtime-transport-diagnostics.test.ts` serta suite unit `scripts/cine026-actions/*.test.cjs`.
+
+### SLO Cold-Path Recovery Resmi (GH-81 — Disetujui Owner 2026-12-06, Issue #81 CLOSED)
+
+Berdasarkan verifikasi offline Fase A ([PR #115](https://github.com/KaisAbiyyi/cinemania/pull/115) — klasifikasi HTTP `422 Missing messages partition` & uji retry outbox hingga `HTTP 202` `marked`) serta sampling hosted Fase B pada `main` `ac3c7210` (`n = 3` sampel `cold-start-probe` berurutan dengan jeda idle >= 14 menit dan Gate D `PASS` 3/3: [47631962297](https://github.com/KaisAbiyyi/cinemania/actions/runs/47631962297), [47633500330](https://github.com/KaisAbiyyi/cinemania/actions/runs/47633500330), [47635025362](https://github.com/KaisAbiyyi/cinemania/actions/runs/47635025362); distribusi P1 `min 2667 / median 2760 / max 2844 ms`, warm median `369–379 ms`, concurrent max `496–534 ms`, HTTP `422`: `0/3`), Owner (**Kais Abiyyi**, 6 Desember 2026) menyetujui **Option 1A + Option 2A** dan menutup [Issue #81](https://github.com/KaisAbiyyi/cinemania/issues/81#issuecomment-7456237042) sebagai **Done**:
+
+1. **Option 1A — Dual-Tier Warm vs. Cold-Path Recovery SLO (AC4 Utuh):**
+   - **Warm-path SLO (tetap):** batas attempt publisher `1500 ms`, warm sequential median `<= 600 ms`, warm concurrent max `<= 1500 ms`.
+   - **Cold-path Recovery SLO (event pertama setelah tenant idle > 10 menit):**
+     - Diagnostik `cold-start-probe` P1 HTTP 202 `<= 5000 ms`.
+     - Pengiriman durable outbox end-to-end tingkat aplikasi pasca-abort percobaan pertama (`1500 ms`) + retry: **100% terkirim (`marked`)**, **0 event hilang / 0 poison**, latensi end-to-end `<= 15 s` (p99) / `<= 10 s` (median), dan seluruh event hangat berikutnya kembali memenuhi warm-path SLO.
+   - **AC4 tetap utuh:** tidak ada perubahan pada deadline `1500 ms`, cooldown `5 s`, jadwal retry outbox (`1 s * 2^n`), maupun ukuran pool DB.
+2. **Option 2A — Kebijakan Akuntansi HTTP `422 Missing messages partition`:**
+   - HTTP `422 Missing messages partition` pada percobaan pertama di tenant dingin **tidak** dihitung sebagai pelanggaran SLO **apabila dan hanya apabila** durable outbox berhasil mengulang dan menandai event terkirim (`HTTP 202`) dalam anggaran pemulihan cold-path (`<= 15 s`) tanpa kehilangan/poison event.
+   - Kemunculan 422 wajib tetap dicatat secara eksplisit (`COLD_START_PARTITION_MISSING` / `partitionMissingCount`). **HTTP 422 berulang (`>= 2` percobaan berturut-turut) atau HTTP 422 pada tenant hangat langsung dihitung sebagai pelanggaran SLO.**

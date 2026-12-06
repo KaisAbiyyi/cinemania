@@ -15,8 +15,8 @@ const { aggregate, summarizeAggregate, parseRunIds } = require("./aggregate.cjs"
 const candidate = path.resolve("candidate");
 const temp = process.env.RUNNER_TEMP;
 const project = "dmrbticnsczhyaiftrar";
-// Pinned post-CINE-027 (PR #106 SQL batching) & post-GH-63 Phase A (PR #116 CINE063_OUTBOX_METRICS) main commit.
-const sha = "ac3c72101118ec07c8314dff52010c65dc1de0e4";
+// Pinned post-CINE-027 & post-GH-63 Phase C (PR #118 short-lease transaction-free outbox dispatch) main commit.
+const sha = "26a01ab0f829a43e3b2da114bc93c997565a6235";
 // Gate C runs one browser per dispatch: 13 cases at their declared limits (about 52 minutes) fit one job, while the
 // 39 cases of all three browsers (about 146 minutes) do not. Complete A-D acceptance is the `aggregate` of five runs
 // (see aggregate.cjs): gate-a-only, gate-b-only and the three gate-c modes, all on the same workflow SHA.

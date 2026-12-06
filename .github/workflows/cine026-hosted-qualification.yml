@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       candidate:
-        description: Exact reviewed candidate commit SHA on main (post-CINE-027 / GH-63 Phase A)
+        description: Exact reviewed candidate commit SHA on main (post-CINE-027 / GH-63 Phase C PR #118)
         required: true
         type: string
       project:
@@ -37,7 +37,7 @@ permissions:
 
 env:
   NODE_VERSION: '24.21.0'
-  CANDIDATE: ac3c72101118ec07c8314dff52010c65dc1de0e4
+  CANDIDATE: 26a01ab0f829a43e3b2da114bc93c997565a6235
   PROJECT: dmrbticnsczhyaiftrar
 
 jobs:
