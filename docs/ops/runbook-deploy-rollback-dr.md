@@ -32,8 +32,8 @@ replay, so correctness never depends on Realtime delivery (rehearsed, §6).
    carry no production/staging credentials (env matrix §Vercel scoping). Smoke: discovery pages
    render and show the TMDB credits block.
 4. **[OWNER]** Apply pending migrations to **staging** (§3), then dispatch the hosted staging
-   qualification (`docs/cine026-hosted-qualification.md`, modes `preflight` → workload) and a
-   2–5 player smoke on the staging deployment.
+   smoke for the merged SHA (§9). The CINE-026 hosted qualification
+   (`docs/cine026-hosted-qualification.md`) is pinned to its own reviewed candidate.
 5. Owner reviews and merges. **[OWNER]** Apply pending migrations to **production** first if the
    release needs them (expand-only changes, §3.4), then promote the build on Vercel.
 6. Post-deploy (15 min): alerts A1, A2, A7 quiet; `robots.txt` on the production domain shows
@@ -228,3 +228,37 @@ Both scripts create a brand-new PostgreSQL cluster with `initdb` in the OS temp 
 `SUPABASE_JWT_SECRET` is set, so they cannot touch a hosted database. They need the PostgreSQL
 server binaries (`initdb`, `pg_ctl`, `psql`, `pg_dump`); set `CINE028_PG_BIN` if they are not on
 `PATH`.
+
+## 9. Hosted staging smoke (Stage B, owner-gated)
+
+`.github/workflows/cine028-hosted-smoke.yml` runs `scripts/cine028/hosted-smoke.cjs` against the
+designated staging project (`dmrbticnsczhyaiftrar`) at the exact `main` SHA it is dispatched on.
+
+**[OWNER]** Dispatch (only from `main`, after the change is merged):
+
+```sh
+gh workflow run cine028-hosted-smoke.yml --repo KaisAbiyyi/cinemania --ref main \
+  -f project=dmrbticnsczhyaiftrar -f exclusive=true
+```
+
+then approve the `cine026-staging` environment deployment when GitHub asks.
+
+What it does:
+- two `next start` instances (`NODE_ENV=production`) share the staging database through the session
+  pooler with strict TLS; the outbox worker delivers to the real Supabase Realtime;
+- an anchor room plus rooms of 2, 3, 4 and 5 players. Every member subscribes to its private channel
+  like the browser does and must receive the `{roomId, version}` hints, including the final MATCHED
+  version. A capability for the anchor room, pointed at each room's topic, must receive nothing;
+- the same cross-instance, rejoin, negative-control, idempotency, unanimity and no-vote-leak
+  assertions as Stage A, then `rooms:sweep --dry-run` (read-only) and an OBS privacy scan;
+- retention-compliant cleanup of exactly the rooms it created, then an empty-tenant readback.
+
+What it refuses: a dispatch from any other ref or project, a missing exclusive-window confirmation,
+`DATABASE_URL`/SQLite/loopback-realtime switches, a PG host or user that does not identify the
+staging project, port 6543, `sslmode=disable`, a tenant that already holds rooms, a busy hosted lease
+(shared with the CINE-026 harness), or missing migrations (it never applies any).
+
+Known residue: rate-limit buckets in `cinematch_private.room_request_limits` keyed by the per-run
+HMAC secret (no identifiers; unusable after the run).
+
+The redacted report is uploaded as the `cine028-hosted-smoke-<run id>` artifact.

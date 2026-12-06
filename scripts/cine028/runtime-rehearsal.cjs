@@ -83,7 +83,9 @@ function createStubProvider(port) {
 // ---------------------------------------------------------------- hermetic TMDB preload
 // 20 synthetic titles for every TMDB API call (the room deck needs 20); every other
 // non-loopback HTTP(S) request fails closed, so the rehearsal cannot reach the internet.
-function writeHermeticTmdbPreload(filePath) {
+// `allowHosts` (exact hostnames) is only used by the owner-gated hosted smoke to let the app reach the
+// designated Supabase project; the local rehearsal passes nothing and stays loopback-only.
+function writeHermeticTmdbPreload(filePath, allowHosts = []) {
   const results = Array.from({ length: 20 }, (_, i) => ({
     id: 928001 + i, title: `CINE028 Film ${i + 1}`, original_title: `CINE028 Film ${i + 1}`, poster_path: `/c028_${i + 1}.jpg`,
     backdrop_path: null, overview: `Synthetic title ${i + 1}`, release_date: "2026-01-15", vote_average: 7.5, vote_count: 100,
@@ -93,13 +95,14 @@ function writeHermeticTmdbPreload(filePath) {
   fs.writeFileSync(filePath, `"use strict";
 const https = require("node:https"); const http = require("node:http"); const { PassThrough } = require("node:stream");
 const PAYLOAD = ${JSON.stringify(payload)};
+const ALLOW = new Set(${JSON.stringify(allowHosts.map((h) => String(h).toLowerCase()))});
 function host(o) { if (typeof o === "string") return new URL(o).hostname; if (o instanceof URL) return o.hostname; return String((o && (o.hostname || o.host)) || "").replace(/:\\d+$/, "").replace(/^\\[|\\]$/g, ""); }
 function loopback(o) { if (o && typeof o === "object" && !(o instanceof URL) && o.socketPath) return true; const h = host(o).toLowerCase(); return h === "127.0.0.1" || h === "localhost" || h === "::1"; }
 function mock(cb) { const res = new PassThrough(); res.statusCode = 200; res.headers = { "content-type": "application/json" }; const req = new PassThrough();
   req.setTimeout = () => req; req.abort = () => {}; req.destroy = () => {}; process.nextTick(() => { if (typeof cb === "function") cb(res); req.emit("response", res); res.push(PAYLOAD); res.push(null); }); return req; }
 const origHttps = https.request;
 https.request = function (a, b, c) { const cb = typeof b === "function" ? b : c; if (host(a).toLowerCase() === "api.themoviedb.org") return mock(cb);
-  if (!loopback(a)) throw new Error("FAIL_CLOSED outbound https blocked"); return origHttps.apply(this, arguments); };
+  if (!loopback(a) && !ALLOW.has(host(a).toLowerCase())) throw new Error("FAIL_CLOSED outbound https blocked"); return origHttps.apply(this, arguments); };
 https.get = function (a, b, c) { const r = https.request(a, b, c); r.end(); return r; };
 const origHttp = http.request;
 http.request = function (a) { if (!loopback(a)) throw new Error("FAIL_CLOSED outbound http blocked"); return origHttp.apply(this, arguments); };
@@ -156,7 +159,9 @@ async function api(origin, pathname, { method = "GET", cookie, body } = {}) {
 }
 
 // ---------------------------------------------------------------- scenario A / B core
-async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDispatchLive }) {
+// `onMember` (optional, used by the hosted smoke) runs once per member right after its cookie exists and
+// before any vote, e.g. to open a live Realtime subscriber. The local rehearsal does not pass it.
+async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDispatchLive, onMember }) {
   const [a, b] = origins;
   const result = { size, label };
   const create = await api(a, "/api/rooms", { method: "POST", body: { displayName: `${label} host` } });
@@ -166,6 +171,7 @@ async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDi
   const hostCookie = cookieOf(create.res);
   result.cookieAttributes = hostCookie.attributes[0];
   const members = [{ cookie: hostCookie.header, origin: a, participantId: create.json.viewer.participantId }];
+  if (onMember) await onMember({ roomId: room.roomId, origin: a, cookie: hostCookie.header, host: true });
   for (let i = 1; i < size; i++) {
     const origin = i % 2 ? b : a;
     const name = `${label} member ${i}`;
@@ -173,6 +179,7 @@ async function playRoom({ size, origins, label, sensitive, outboxQuery, expectDi
     const join = await api(origin, "/api/rooms/join", { method: "POST", body: { code: room.code, displayName: name } });
     assert.equal(join.status, 200, `join ${label} #${i}`);
     members.push({ cookie: cookieOf(join.res).header, origin, participantId: join.json.viewer.participantId });
+    if (onMember) await onMember({ roomId: room.roomId, origin, cookie: members[members.length - 1].cookie, host: false });
   }
   // Session cookie minted on one instance must authorize reads on the other instance.
   for (const m of members) {
@@ -466,7 +473,11 @@ async function main() {
   if (report.verdict !== "PASS" && report.lastLogLines) console.log(report.lastLogLines.join("\n"));
 }
 
-main().catch((error) => {
-  console.error("CINE-028 runtime rehearsal crashed:", error instanceof Error ? error.message : String(error));
-  process.exitCode = 1;
-});
+module.exports = { writeHermeticTmdbPreload, spawnLogged, killTree, waitFor, cookieOf, api, playRoom, withoutRoomId, NEXT_BIN, TSX_CLI, REPO_ROOT };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error("CINE-028 runtime rehearsal crashed:", error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+}
