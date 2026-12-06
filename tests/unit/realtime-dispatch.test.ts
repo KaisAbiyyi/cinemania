@@ -151,59 +151,157 @@ describe("outbox dispatch", () => {
     ]);
   });
 
-  it("postgresOutboxStore never marks repeated HTTP 422 rejections as permanent/poison and preserves the 1s..60s backoff schedule (GH-81 Phase A / AC4)", async () => {
+  it("postgresOutboxStore never marks repeated HTTP 422 rejections as permanent/poison, preserves 1s..60s backoff, and holds zero DB connections during HTTP (GH-81 Phase A / GH-63 Phase C)", async () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
     vi.spyOn(console, "warn").mockImplementation(() => {});
 
     let status = 422;
-    const send = vi.fn(async () => new Response(
-      status === 422 ? JSON.stringify({ message: "UnprocessableEntity: Missing messages partition" }) : null,
-      { status },
-    ));
+    let leaseSeq = 0;
+    const eventsOrder: string[] = [];
+    const send = vi.fn(async () => {
+      eventsOrder.push("http_send");
+      return new Response(
+        status === 422 ? JSON.stringify({ message: "UnprocessableEntity: Missing messages partition" }) : null,
+        { status },
+      );
+    });
     const publish = createSupabasePublisher("https://exampleproject.supabase.co", "synthetic-key", send as unknown as typeof fetch);
 
-    const row = { id: "42", version: 1, retryCount: 0, dispatched: false };
+    const row = { id: "42", version: 1, retryCount: 0, dispatched: false, retryNotBefore: "-infinity" };
     const failureUpdates: unknown[][] = [];
     const markedUpdates: unknown[][] = [];
-    const client = {
+    const pool = {
+      connect: vi.fn(async () => { throw new Error("pool.connect must not be held for leased dispatch"); }),
       query: vi.fn(async (sql: string, params?: unknown[]) => {
-        if (sql.includes("SELECT id::text, version")) {
-          return { rows: row.dispatched ? [] : [{ id: row.id, version: row.version, retryCount: row.retryCount, ready: true }] };
+        if (sql.includes("pg_try_advisory_xact_lock")) {
+          eventsOrder.push("db_claim");
+          if (row.dispatched) {
+            return { rows: [{ locked: true, hasPending: false, id: null, version: null, retryCount: null, previousRetryNotBefore: null, leaseUntil: null }] };
+          }
+          const prev = row.retryNotBefore;
+          const lease = `2026-12-06T10:00:0${++leaseSeq}.000000Z`;
+          row.retryNotBefore = lease;
+          return { rows: [{ locked: true, hasPending: true, id: row.id, version: row.version, retryCount: row.retryCount, previousRetryNotBefore: prev, leaseUntil: lease }] };
         }
         if (sql.includes("SET retry_count")) {
+          eventsOrder.push("db_failure");
           failureUpdates.push(params ?? []);
           row.retryCount++;
+          row.retryNotBefore = "-infinity";
           return { rows: [] };
         }
         if (sql.includes("SET dispatched = TRUE")) {
+          eventsOrder.push("db_mark");
           markedUpdates.push(params ?? []);
           row.dispatched = true;
           return { rows: [] };
         }
         return { rows: [] };
       }),
-      release: vi.fn(),
-    };
-    const pool = { connect: vi.fn(async () => client) } as unknown as Pool;
+    } as unknown as Pool;
     const store = postgresOutboxStore(pool, "public");
 
-    // Even 3 consecutive HTTP 422 responses record permanent=false, initialDelay=1s, maxDelay=60s (never poisoned).
+    // Even 3 consecutive HTTP 422 responses record permanent=false, initialDelay=1s, maxDelay=60s + exact lease fencing (never poisoned).
     for (let i = 0; i < 3; i++) {
       clock.mockReturnValue(10_000 + i * 6_000);
       expect(await dispatchPendingEvents("room-pg-422", store, publish)).toBe(false);
     }
+    expect(pool.connect).not.toHaveBeenCalled();
     expect(failureUpdates).toEqual([
-      ["room-pg-422", "42", false, 1, 60],
-      ["room-pg-422", "42", false, 1, 60],
-      ["room-pg-422", "42", false, 1, 60],
+      ["room-pg-422", "42", false, 1, 60, "2026-12-06T10:00:01.000000Z"],
+      ["room-pg-422", "42", false, 1, 60, "2026-12-06T10:00:02.000000Z"],
+      ["room-pg-422", "42", false, 1, 60, "2026-12-06T10:00:03.000000Z"],
     ]);
     expect(markedUpdates).toEqual([]);
 
-    // Once the partition exists and HTTP 202 returns, postgresOutboxStore marks the event dispatched.
+    // Once the partition exists and HTTP 202 returns, postgresOutboxStore claims -> publishes outside DB -> marks dispatched.
     status = 202;
     clock.mockReturnValue(30_000);
     expect(await dispatchPendingEvents("room-pg-422", store, publish)).toBe(true);
     expect(markedUpdates).toEqual([["room-pg-422", "42"]]);
     expect(row.dispatched).toBe(true);
+    expect(eventsOrder.slice(-4)).toEqual(["db_claim", "http_send", "db_mark", "db_claim"]);
+  });
+
+  it("short-lease dispatch releases lease on PublicationDeferredError and ack loss, fences stale workers, and rejects invalid lease bounds (GH-63 Phase C)", async () => {
+    const dummyPool = { query: vi.fn() } as unknown as Pool;
+    for (const bad of [0, -1, 0.05, 31, Number.NaN, Infinity]) {
+      expect(() => postgresOutboxStore(dummyPool, "public", { claimLeaseSeconds: bad })).toThrow("Invalid outbox claim lease");
+    }
+
+    // 1. PublicationDeferredError restores previousRetryNotBefore fenced by leaseUntil without recording a failure.
+    const releaseCalls: unknown[][] = [];
+    const failureCalls: unknown[][] = [];
+    const pool = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes("pg_try_advisory_xact_lock")) {
+          return {
+            rows: [{
+              locked: true,
+              hasPending: true,
+              id: "7",
+              version: 1,
+              retryCount: 0,
+              previousRetryNotBefore: "-infinity",
+              leaseUntil: "2026-12-06T10:05:00.000000Z",
+            }],
+          };
+        }
+        if (sql.includes("SET retry_not_before = $3::timestamptz")) {
+          releaseCalls.push(params ?? []);
+          return { rows: [] };
+        }
+        if (sql.includes("SET retry_count")) {
+          failureCalls.push(params ?? []);
+          return { rows: [] };
+        }
+        return { rows: [] };
+      }),
+    } as unknown as Pool;
+    const store = postgresOutboxStore(pool, "public");
+    expect(await dispatchPendingEvents("room-defer", store, async () => { throw new PublicationDeferredError(); })).toBe(false);
+    expect(failureCalls).toEqual([]);
+    expect(releaseCalls).toEqual([["room-defer", "7", "-infinity", "2026-12-06T10:05:00.000000Z"]]);
+
+    // 2. Acknowledgement loss after publish triggers best-effort fenced releaseLease and preserves original error.
+    const ackError = new Error("synthetic db ack failure");
+    const ackReleases: unknown[][] = [];
+    const ackPool = {
+      query: vi.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes("pg_try_advisory_xact_lock")) {
+          return {
+            rows: [{
+              locked: true,
+              hasPending: true,
+              id: "8",
+              version: 2,
+              retryCount: 0,
+              previousRetryNotBefore: "-infinity",
+              leaseUntil: "2026-12-06T10:06:00.000000Z",
+            }],
+          };
+        }
+        if (sql.includes("SET dispatched = TRUE")) throw ackError;
+        if (sql.includes("SET retry_not_before = $3::timestamptz")) {
+          ackReleases.push(params ?? []);
+          throw new Error("secondary release failure must not mask primary ack error");
+        }
+        return { rows: [] };
+      }),
+    } as unknown as Pool;
+    await expect(dispatchPendingEvents("room-ack", postgresOutboxStore(ackPool, "public"), async () => {})).rejects.toBe(ackError);
+    expect(ackReleases).toEqual([["room-ack", "8", "-infinity", "2026-12-06T10:06:00.000000Z"]]);
+
+    // 3. claimHead returns busy when advisory try-lock is contended or head is already leased, and idle when drained.
+    const states = [
+      { locked: false, hasPending: false, id: null, version: null, retryCount: null, previousRetryNotBefore: null, leaseUntil: null },
+      { locked: true, hasPending: true, id: null, version: null, retryCount: null, previousRetryNotBefore: null, leaseUntil: null },
+      { locked: true, hasPending: false, id: null, version: null, retryCount: null, previousRetryNotBefore: null, leaseUntil: null },
+    ];
+    const statePool = { query: vi.fn(async () => ({ rows: [states.shift()!] })) } as unknown as Pool;
+    const stateStore = postgresOutboxStore(statePool, "public");
+    expect(await dispatchPendingEvents("room-state", stateStore, async () => { throw new Error("must not publish"); })).toBe(false);
+    expect(await dispatchPendingEvents("room-state", stateStore, async () => { throw new Error("must not publish"); })).toBe(false);
+    expect(await dispatchPendingEvents("room-state", stateStore, async () => { throw new Error("must not publish"); })).toBe(true);
   });
 });

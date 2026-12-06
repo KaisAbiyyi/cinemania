@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Pool } from "pg";
 import { createRoomReconciler } from "../../src/lib/realtime/roomReconciler";
 import { postgresOutboxStore } from "../../src/lib/server/realtime/postgresOutbox";
-import { dispatchPendingEvents, PermanentPublicationError, type OutboxStore } from "../../src/lib/server/realtime/dispatch";
+import { dispatchPendingEvents, PermanentPublicationError } from "../../src/lib/server/realtime/dispatch";
 import { dispatchFailureCategory } from "../../src/lib/server/realtime/notifyAfterCommit";
 import { createSupabasePublisher } from "../../src/lib/server/realtime/supabasePublisher";
 import { startOutboxWorker } from "../../src/lib/server/realtime/worker";
@@ -57,10 +57,29 @@ async function readRoomOutboxSnapshot(roomId?: string) {
   };
 }
 
+async function readPgContentionCounters() {
+  const res = await pool.query(
+    `SELECT
+       (SELECT count(*)::int FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+         WHERE a.application_name = $1 AND l.locktype = 'advisory') AS advisory_locks,
+       (SELECT count(*)::int FROM pg_locks l JOIN pg_stat_activity a USING (pid)
+         WHERE a.application_name = $1 AND l.locktype = 'advisory' AND NOT l.granted) AS advisory_waiters,
+       (SELECT count(*)::int FROM pg_stat_activity
+         WHERE application_name = $1 AND state LIKE 'idle in transaction%') AS idle_transactions`,
+    [schema],
+  );
+  const row = res.rows[0];
+  return {
+    advisoryLocks: Number(row.advisory_locks),
+    advisoryWaiters: Number(row.advisory_waiters),
+    idleTransactions: Number(row.idle_transactions),
+  };
+}
+
 async function qualifyProviderDelayContention(store: ReturnType<typeof postgresOutboxStore>) {
-  // Models benign lock-yield contention: provider responds within the 1500 ms deadline (400 ms)
-  // while exceeding the 250 ms pg_advisory_xact_lock timeout. A concurrent dispatcher hits 55P03
-  // (lock_failures = 1) with zero provider failures, zero retries, and strict ordered delivery.
+  // GH-63 Phase C: HTTP publish runs outside the PostgreSQL transaction/advisory lock via a short
+  // claim lease. A 400 ms provider delay holds ZERO DB transactions or advisory locks; a concurrent
+  // dispatcher yields cleanly (`false`) with zero 55P03 lock_failures, zero duplicates, and strict order.
   const metrics = createOutboxMetricsCollector();
   const roomId = crypto.randomUUID();
   await pool.query(`INSERT INTO ${table}(room_id, version) VALUES ($1,1),($1,2)`, [roomId]);
@@ -72,29 +91,29 @@ async function qualifyProviderDelayContention(store: ReturnType<typeof postgresO
   const first = dispatchPendingEvents(roomId, store, publish);
   void first.catch(() => {});
   await waitFor(async () => published.includes(1), "Delayed send v1 did not start");
+  const inFlightPg = await readPgContentionCounters();
+  assert.equal(inFlightPg.idleTransactions, 0, "HTTP publish must not hold an idle-in-transaction DB session");
+  assert.equal(inFlightPg.advisoryLocks, 0, "HTTP publish must not hold an advisory lock");
   metrics.observeDbSample(await readRoomOutboxSnapshot(roomId));
-  await assert.rejects(
-    dispatchPendingEvents(roomId, store, publish),
-    error => {
-      if (dispatchFailureCategory(error) === "outbox_lock_timeout") {
-        metrics.recordLockFailure();
-        return true;
-      }
-      return false;
-    },
-  );
+  const contenderStart = performance.now();
+  const contenderResult = await dispatchPendingEvents(roomId, store, publish);
+  const contenderMs = performance.now() - contenderStart;
+  assert.equal(contenderResult, false, "Contender must yield cleanly while head lease is active");
+  assert.equal(inFlightPg.advisoryWaiters, 0, "Non-blocking short-lease claim must create zero advisory waiters");
   metrics.observeDbSample(await readRoomOutboxSnapshot(roomId));
   await first;
   metrics.observeDbSample(await readRoomOutboxSnapshot(roomId));
   assert.deepEqual(published, [1, 2], "Delayed provider send must stay strictly ordered with zero duplicate calls");
   const summary = metrics.summary();
-  assert.equal(summary.lock_failures, 1);
+  assert.equal(summary.lock_failures, 0);
   assert.equal(summary.provider_failures.total, 0);
   assert.equal(summary.retry_count.peak, 0);
   assert.equal(summary.poison_count.peak, 0);
   console.log(JSON.stringify({
     scenario: "provider-delay-contention",
     published,
+    inFlightPg,
+    contenderMs: Math.round(contenderMs),
     lock_failures: summary.lock_failures,
     provider_failures: summary.provider_failures,
     oldest_pending_ms: summary.oldest_pending_ms,
@@ -122,18 +141,16 @@ async function qualifyCommitDuringDispatch(store: ReturnType<typeof postgresOutb
   let oldestPendingMs = 0;
   try {
     await waitFor(async () => published.includes(3), "Third publication did not reach the in-flight gate");
+    const inFlightPg = await readPgContentionCounters();
+    assert.equal(inFlightPg.idleTransactions, 0, "In-flight v3 must hold zero idle-in-transaction sessions");
+    assert.equal(inFlightPg.advisoryLocks, 0, "In-flight v3 must hold zero advisory locks");
     await pool.query(`INSERT INTO ${table}(room_id, version) VALUES ($1,4)`, [roomId]);
     committedAt = performance.now();
     metrics.observeDbSample(await readRoomOutboxSnapshot(roomId));
     const start = performance.now();
-    await assert.rejects(dispatch, error => {
-      if (dispatchFailureCategory(error) === "outbox_lock_timeout") {
-        metrics.recordLockFailure();
-        return true;
-      }
-      return false;
-    });
+    const contenderResult = await dispatch();
     contentionMs = performance.now() - start;
+    assert.equal(contenderResult, false, "Contender must yield cleanly while v3 is leased");
     assert.deepEqual(published, [1, 2, 3], "Contender made a duplicate or out-of-order publisher call");
     const snap = await readRoomOutboxSnapshot(roomId);
     oldestPendingMs = snap.oldestPendingMs;
@@ -158,6 +175,7 @@ async function qualifyCommitDuringDispatch(store: ReturnType<typeof postgresOutb
   metrics.observeDbSample(await readRoomOutboxSnapshot(roomId));
   assert.deepEqual(published, [1, 2, 3, 4]);
   const summary = metrics.summary();
+  assert.equal(summary.lock_failures, 0);
   console.log(JSON.stringify({
     scenario: "commit-during-publication",
     lockTimeouts: summary.lock_failures, providerFailures: summary.provider_failures.total, publisherCalls: published.length,
@@ -170,19 +188,77 @@ async function qualifyCommitDuringDispatch(store: ReturnType<typeof postgresOutb
   }));
 }
 
-async function qualifyBatchAcknowledgementLoss(store: OutboxStore) {
+async function qualifyMidPublishCrashAndFencing() {
+  // 1. Mid-publish worker crash: claimHead succeeds then worker dies without ack or release.
+  //    While the short 300 ms lease is active, a second dispatcher yields cleanly; once the
+  //    lease expires, an autonomous worker reclaims and delivers [1, 2] strictly in order.
+  const shortLeaseStore = postgresOutboxStore(pool, schema, { claimLeaseSeconds: 0.3 });
+  const crashRoom = crypto.randomUUID();
+  await pool.query(`INSERT INTO ${table}(room_id, version) VALUES ($1,1),($1,2)`, [crashRoom]);
+  const abandoned = await shortLeaseStore.claimHead(crashRoom);
+  assert.equal(abandoned.status, "claimed");
+  assert.equal(abandoned.event.version, 1);
+  const pgWhileAbandoned = await readPgContentionCounters();
+  assert.equal(pgWhileAbandoned.idleTransactions, 0);
+  assert.equal(pgWhileAbandoned.advisoryLocks, 0);
+  assert.equal((await shortLeaseStore.scanPendingRooms(undefined, 10)).includes(crashRoom), false, "Leased room must not be scanned prematurely");
+  const published: number[] = [];
+  const publish = async ({ version }: { version: number }) => { published.push(version); };
+  assert.equal(await dispatchPendingEvents(crashRoom, shortLeaseStore, publish), false, "Active lease must prevent duplicate/out-of-order send");
+  assert.deepEqual(published, []);
+  const worker = startOutboxWorker({
+    scan: (after, limit) => shortLeaseStore.scanPendingRooms(after, limit),
+    dispatch: id => dispatchPendingEvents(id, shortLeaseStore, publish),
+    intervalMs: 100,
+  });
+  try {
+    await waitFor(
+      async () => (await pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE room_id=$1 AND NOT dispatched`, [crashRoom])).rows[0].n === 0,
+      "Worker did not reclaim expired mid-publish lease",
+    );
+  } finally {
+    await worker.stop();
+  }
+  assert.deepEqual(published, [1, 2], "Expired lease must recover v1 then v2 strictly in order");
+
+  // 2. Stale lease fencing: after lease1 expires and worker2 acquires lease2, stale worker1's
+  //    recordFailure(lease1) and releaseLease(lease1) must not clobber retry_count or lease2.
+  const fenceStore = postgresOutboxStore(pool, schema, { claimLeaseSeconds: 0.2 });
+  const fenceRoom = crypto.randomUUID();
+  await pool.query(`INSERT INTO ${table}(room_id, version) VALUES ($1,1)`, [fenceRoom]);
+  const claim1 = await fenceStore.claimHead(fenceRoom);
+  assert.equal(claim1.status, "claimed");
+  await delay(260);
+  const claim2 = await fenceStore.claimHead(fenceRoom);
+  assert.equal(claim2.status, "claimed");
+  assert.notEqual(claim2.event.leaseUntil, claim1.event.leaseUntil);
+  await fenceStore.recordFailure(fenceRoom, claim1.event.id, true, false, claim1.event.leaseUntil);
+  await fenceStore.releaseLease(fenceRoom, claim1.event.id, claim1.event.previousRetryNotBefore, claim1.event.leaseUntil);
+  const fencedRow = (await pool.query(
+    `SELECT dispatched, retry_count, permanent_retry_count, poison, retry_not_before::text AS lease FROM ${table} WHERE room_id=$1 AND version=1`,
+    [fenceRoom],
+  )).rows[0];
+  assert.equal(fencedRow.retry_count, 0, "Stale worker failure must not increment retry_count");
+  assert.equal(fencedRow.permanent_retry_count, 0, "Stale worker failure must not increment permanent_retry_count");
+  assert.equal(fencedRow.poison, false);
+  assert.equal(fencedRow.lease, claim2.event.leaseUntil, "Stale worker must not overwrite active worker2 lease");
+  await fenceStore.markDispatched(fenceRoom, claim2.event.id);
+  const finalRow = (await pool.query(`SELECT dispatched, retry_count FROM ${table} WHERE room_id=$1 AND version=1`, [fenceRoom])).rows[0];
+  assert.deepEqual(finalRow, { dispatched: true, retry_count: 0 });
+  console.log(JSON.stringify({ scenario: "mid-publish-crash-and-fencing", recovered: published, staleWriteBlocked: true }));
+}
+
+async function qualifyBatchAcknowledgementLoss(store: ReturnType<typeof postgresOutboxStore>) {
   const roomId = crypto.randomUUID();
   await pool.query(`INSERT INTO ${table}(room_id, version) VALUES ($1,1),($1,2),($1,3)`, [roomId]);
   const fault = new Error("synthetic failure before second acknowledgement");
   let lastPublished = 0;
-  const faultStore: OutboxStore = {
-    withRoomLock: (id, work) => store.withRoomLock(id, outbox => work({
-      ...outbox,
-      async markDispatched(eventId) {
-        if (lastPublished === 2) throw fault;
-        await outbox.markDispatched(eventId);
-      },
-    })),
+  const faultStore: ReturnType<typeof postgresOutboxStore> = {
+    ...store,
+    async markDispatched(targetRoomId, eventId) {
+      if (lastPublished === 2) throw fault;
+      await store.markDispatched(targetRoomId, eventId);
+    },
   };
   const attempts: number[] = [];
   const accepted: number[] = [];
@@ -306,6 +382,7 @@ async function main() {
     const store = postgresOutboxStore(pool, schema);
     await qualifyProviderDelayContention(store);
     await qualifyCommitDuringDispatch(store);
+    await qualifyMidPublishCrashAndFencing();
     await qualifyBatchAcknowledgementLoss(store);
     await qualifyProviderRecovery(store);
     await pool.query(`TRUNCATE ${table}`);
@@ -313,13 +390,14 @@ async function main() {
     const room = crypto.randomUUID(), transient = crypto.randomUUID(), poison = crypto.randomUUID(), healthy = crypto.randomUUID(), duplicate = crypto.randomUUID();
     const seen: Record<string, number[]> = {};
     let transientFailures = 2, markFailure = true;
-    // One real transaction rollback after a successful publish models ack loss.
-    const ackLossStore: OutboxStore = { withRoomLock: (roomId, work) => store.withRoomLock(roomId, outbox => work({
-      ...outbox, markDispatched: async id => {
+    // One acknowledgement failure after a successful publish models ack loss on the real leased store.
+    const ackLossStore: ReturnType<typeof postgresOutboxStore> = {
+      ...store,
+      async markDispatched(roomId, id) {
         if (roomId === duplicate && markFailure) { markFailure = false; throw new Error("ack lost after publish"); }
-        await outbox.markDispatched(id);
+        await store.markDispatched(roomId, id);
       },
-    })) };
+    };
     const publish = async (hint: { roomId: string; version: number }) => {
       assert.deepEqual(Object.keys(hint).sort(), ["roomId", "version"]);
       if (hint.roomId === transient && transientFailures-- > 0) {
