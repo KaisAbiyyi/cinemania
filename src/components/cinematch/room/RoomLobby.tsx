@@ -19,6 +19,8 @@ import {
 } from "./clientApi";
 
 const MEMBERSHIP_REVOKED_STATUSES = new Set([401, 403, 404, 410]);
+const VISIBLE_POLL_MS = 2000;
+const HIDDEN_POLL_MS = 8000;
 
 function isMembershipRevoked(error: RoomClientError) {
   return MEMBERSHIP_REVOKED_STATUSES.has(error.status);
@@ -80,8 +82,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
         membershipLostRef.current = false;
         setMembershipLost(false);
         setError(null);
-        // No browser Realtime configuration is published; never label polling as "Live".
-        setConnection("degraded");
+        setConnection("live");
       }
     } catch (cause) {
       if (mounted.current && requestEpoch === accessEpoch.current) {
@@ -100,16 +101,43 @@ export function RoomLobby({ roomId }: { roomId: string }) {
 
   useEffect(() => {
     mounted.current = true;
+    let pollTimer: number | null = null;
+    const clearPollTimer = () => {
+      if (pollTimer !== null) {
+        window.clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+    };
+    const nextIntervalMs = () =>
+      document.visibilityState === "hidden" ? HIDDEN_POLL_MS : VISIBLE_POLL_MS;
+    const scheduleNext = () => {
+      clearPollTimer();
+      if (!mounted.current || membershipLostRef.current) return;
+      pollTimer = window.setTimeout(() => {
+        pollTimer = null;
+        if (!mounted.current || membershipLostRef.current) return;
+        if (navigator.onLine) {
+          void refresh().finally(scheduleNext);
+        } else {
+          scheduleNext();
+        }
+      }, nextIntervalMs());
+    };
     const checkOnline = () => { if (mounted.current) setOffline(!navigator.onLine); };
     // Run browser connectivity detection after effect setup, not as an effect-time state cascade.
     window.queueMicrotask(checkOnline);
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (!membershipLostRef.current && document.visibilityState !== "hidden" && navigator.onLine) void refresh();
-    }, 3000);
+    void refresh().finally(scheduleNext);
     const wake = () => {
       checkOnline();
-      if (navigator.onLine && !membershipLostRef.current) void refresh();
+      if (!mounted.current || membershipLostRef.current) return;
+      if (document.visibilityState === "hidden") {
+        scheduleNext();
+        return;
+      }
+      if (navigator.onLine) {
+        clearPollTimer();
+        void refresh().finally(scheduleNext);
+      }
     };
     window.addEventListener("online", wake);
     window.addEventListener("offline", checkOnline);
@@ -117,7 +145,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
     document.addEventListener("visibilitychange", wake);
     return () => {
       mounted.current = false;
-      window.clearInterval(timer);
+      clearPollTimer();
       window.removeEventListener("online", wake);
       window.removeEventListener("offline", checkOnline);
       window.removeEventListener("focus", wake);
@@ -126,7 +154,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
   }, [refresh]);
 
   async function perform(type: "start" | "leave" | "filter") {
-    if (mutationInFlight.current || !data || offline || membershipLostRef.current || connection !== "degraded") return;
+    if (mutationInFlight.current || !data || offline || membershipLostRef.current || connection !== "live") return;
     const requestEpoch = accessEpoch.current;
     const { room, viewer } = data;
     if (type === "start" && (room.status !== "LOBBY" || viewer.role !== "HOST" || viewer.canStart !== true || !room.canStart)) return;
@@ -195,7 +223,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
   const viewer = data?.viewer;
   const isHost = viewer?.role === "HOST";
   const selectedSort = sortChoice ?? room?.deckFilter.sort_by ?? "popularity.desc";
-  const canStart = Boolean(isHost && viewer?.canStart && room?.canStart && !offline && !busy && connection === "degraded");
+  const canStart = Boolean(isHost && viewer?.canStart && room?.canStart && !offline && !busy && connection === "live");
 
   return (
     <main className="mx-auto w-full max-w-6xl min-w-0 space-y-6 px-4 py-8 sm:px-6 sm:py-12" data-testid="cm-lobby">
@@ -214,8 +242,8 @@ export function RoomLobby({ roomId }: { roomId: string }) {
           ? "Room access ended. Private membership details were cleared. Use an invitation to rejoin."
           : offline
           ? "Offline — room actions are paused. Your last known roster is preserved."
-          : connection === "degraded"
-            ? "Snapshot polling every 3 seconds. A Realtime channel is not connected."
+          : connection === "live"
+            ? "Synced with room authority (adaptive HTTP polling every 2s)."
             : connection === "reconnecting"
               ? "Room state could not be refreshed. Retrying when connectivity returns."
               : "Connecting to the room authority…"}</p>
@@ -273,7 +301,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
               ) : (
                 <div role="status" className="space-y-3 rounded-lg bg-[var(--cm-warning-bg)] p-4 text-sm text-[var(--cm-warning-ink)]">
                   <p>{room.status === "ACTIVE"
-                    ? "Round started. Your vote will be recorded only when the private realtime connection is available."
+                    ? "Round started. Continue to voting to cast your picks."
                     : "This room is no longer in the lobby. Open the server-confirmed result to continue."}</p>
                   {room.status === "ACTIVE" ? (
                     <Link data-testid="cm-continue-voting" href={`/cinematch/vote/${encodeURIComponent(roomId)}`}

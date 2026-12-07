@@ -161,7 +161,7 @@ export function Cine024Preview() {
     <div className="mx-auto max-w-7xl space-y-4 px-4 py-6" data-testid="cine024-preview">
       <div className="rounded-xl border border-dashed border-[var(--cm-brand)] px-4 py-3 text-sm text-[var(--cm-ink)]">
         <strong>Simulated CINE-024 interaction contract — NOT a real room.</strong>
-        <p>Assertions here certify UI behavior only; live API, Supabase, 2–5 clients and authorization require separate integration evidence.</p>
+        <p>Assertions here certify UI behavior only; live API, PostgreSQL, 2–5 clients and authorization require separate integration evidence.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--cm-ink)]">
         <button type="button" onClick={reset} className="min-h-[44px] rounded-lg border border-[var(--cm-border)] px-3">Reset demo</button>

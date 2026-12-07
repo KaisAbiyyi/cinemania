@@ -754,9 +754,6 @@ describe("CINE-020 Authoritative Finish States (Fake Clocks, Grace, Expiry & Cle
 
     const mockFetch410 = (async (url: string) => {
       rtCalls.push(String(url));
-      if (String(url).endsWith("/realtime-token")) {
-        return new Response(JSON.stringify({ error: "ROOM_EXPIRED" }), { status: 410 });
-      }
       if (String(url).endsWith("/presence")) {
         return new Response(JSON.stringify({ updated: true, changed: false }), { status: 200 });
       }
@@ -767,8 +764,6 @@ describe("CINE-020 Authoritative Finish States (Fake Clocks, Grace, Expiry & Cle
     await expect(
       startRoomRealtime({
         roomId: "room-exp-1",
-        supabaseUrl: "http://127.0.0.1:54321",
-        publishableKey: "anon-key",
         fetcher: mockFetch410,
         environment: env,
         sendPresenceOnDisconnect: true,
@@ -777,7 +772,7 @@ describe("CINE-020 Authoritative Finish States (Fake Clocks, Grace, Expiry & Cle
       })
     ).rejects.toThrow();
 
-    expect(snapshot410Count).toBe(0);
+    expect(snapshot410Count).toBe(1);
     expect(rtStatuses).toContain("closed");
     expect(rtCalls.some((u) => u.endsWith("/presence"))).toBe(true);
   });
