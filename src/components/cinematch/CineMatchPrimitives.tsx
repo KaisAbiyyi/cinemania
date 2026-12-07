@@ -75,7 +75,7 @@ export function ConnectionStatusBanner({
   > = {
     live: {
       label: "Live",
-      detail: "Realtime room channel connected",
+      detail: "Synced with room authority (HTTP adaptive polling)",
       bg: "bg-[var(--cm-like-soft-bg)]",
       ink: "text-[var(--cm-like-soft-ink)]",
       border: "border-[var(--cm-like)]/35",
@@ -83,7 +83,7 @@ export function ConnectionStatusBanner({
     },
     connecting: {
       label: "Connecting",
-      detail: "Opening room realtime channel...",
+      detail: "Connecting to room authority...",
       bg: "bg-[var(--cm-warning-bg)]",
       ink: "text-[var(--cm-warning-ink)]",
       border: "border-[var(--cm-match-gold-border)]/40",
@@ -98,8 +98,8 @@ export function ConnectionStatusBanner({
       icon: RefreshCw,
     },
     degraded: {
-      label: "Polling Fallback",
-      detail: "Realtime degraded — polling authoritative snapshot every 15s",
+      label: "Degraded",
+      detail: "Intermittent sync — retrying authoritative snapshot",
       bg: "bg-[var(--cm-warning-bg)]",
       ink: "text-[var(--cm-warning-ink)]",
       border: "border-[var(--cm-match-gold-border)]/50",
@@ -107,7 +107,7 @@ export function ConnectionStatusBanner({
     },
     closed: {
       label: "Disconnected",
-      detail: "Room channel closed — reconnect to resume voting",
+      detail: "Room sync stopped — reconnect to resume voting",
       bg: "bg-[var(--cm-offline-bg)]",
       ink: "text-[var(--cm-offline-ink)]",
       border: "border-[var(--cm-border)]",

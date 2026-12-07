@@ -87,23 +87,26 @@ describe("Client Bundle Secret Leak Prevention (Build-Tied Hard Gate)", () => {
     // In this build-tied suite, staticDir MUST exist from the preceding `npm run build`
     expect(fs.existsSync(staticDir)).toBe(true);
 
-    const secretNames = [
+    const requiredSecretNames = [
       "TMDB_API_RAT",
       "CINEMATCH_CAPABILITY_SECRET",
-      "SUPABASE_SERVICE_ROLE_KEY",
-      "SUPABASE_SECRET_KEY",
-      "SUPABASE_JWT_SECRET",
       "DATABASE_URL",
       "IPINFO_TOKEN",
       "YOUTUBE_API_KEY",
     ];
+    const optionalLegacySecretNames = [
+      "SUPABASE_SERVICE_ROLE_KEY",
+      "SUPABASE_SECRET_KEY",
+      "SUPABASE_JWT_SECRET",
+    ];
     if (process.env.CINEMATCH_REQUIRE_BUNDLE_SENTINELS === "true") {
-      const missing = secretNames.filter(name => !process.env[name]?.trim());
+      const missing = requiredSecretNames.filter(name => !process.env[name]?.trim());
       expect(missing, "Build qualification requires configured synthetic secret markers").toEqual([]);
     }
     const databasePassword = URL.parse(process.env.DATABASE_URL ?? "")?.password ?? "";
     const prohibitedTokens = [
-      ...secretNames.map(name => process.env[name]),
+      ...requiredSecretNames.map(name => process.env[name]),
+      ...optionalLegacySecretNames.map(name => process.env[name]),
       databasePassword.length >= 8 ? databasePassword : undefined,
       "TMDB_SECRET_SENTINEL_BUILD_MARKER_999",
       "mock-tmdb-offline-rat-token",

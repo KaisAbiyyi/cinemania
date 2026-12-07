@@ -3,9 +3,11 @@ import { EventEmitter } from "node:events";
 import { Pool } from "pg";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { handleGuestApiError } from "@/lib/server/auth/guestResponse";
-import { resolvePostgresPoolConfig } from "@/lib/server/room/roomStore";
+import { notifyAfterCommit } from "@/lib/server/realtime/notifyAfterCommit";
+import { PostgresRoomAuthorityStore, resolvePostgresPoolConfig } from "@/lib/server/room/roomStore";
 
 const pooler = "aws-1-ap-northeast-2.pooler.supabase.com";
+const neonPooler = "ep-cool-rain-123456-pooler.us-east-2.aws.neon.tech";
 
 beforeEach(() => {
   for (const key of ["DATABASE_URL", "SUPABASE_PG_HOST", "SUPABASE_PG_PASSWORD", "SUPABASE_PG_PORT",
@@ -106,4 +108,33 @@ it.each([
   expect(await response.json()).toMatchObject({ error: "DATABASE_CAPACITY" });
   expect(log).toHaveBeenCalledWith("[CINEMATCH_DB_CAPACITY] Room database connection capacity reached.");
   expect(JSON.stringify(log.mock.calls)).not.toContain("synthetic internal details");
+});
+
+it("uses standard system CA TLS (never Supabase root CA) for Neon PostgreSQL hosts and defaults max=10", () => {
+  vi.stubEnv("DATABASE_URL", `postgresql://neondb_owner:synthetic-pass@${neonPooler}/neondb?sslmode=require`);
+  const resolved = resolvePostgresPoolConfig();
+  expect(resolved).not.toBeNull();
+  expect(resolved!.poolConfig.max).toBe(10);
+  expect(resolved!.poolConfig.ssl).toEqual({
+    rejectUnauthorized: true,
+    servername: neonPooler,
+  });
+  expect((resolved!.poolConfig.ssl as { ca?: string }).ca).toBeUndefined();
+
+  // Supabase hosts still receive the bundled Supabase root CA.
+  vi.stubEnv("DATABASE_URL", `postgresql://example:synthetic-password@${pooler}:5432/example?sslmode=verify-full`);
+  const supaResolved = resolvePostgresPoolConfig();
+  expect((supaResolved!.poolConfig.ssl as { ca?: string }).ca).toBeTruthy();
+});
+
+it("treats post-commit notification dispatch as a silent no-op when SUPABASE_URL/SUPABASE_SECRET_KEY are unset", async () => {
+  vi.stubEnv("SUPABASE_URL", undefined);
+  vi.stubEnv("SUPABASE_SECRET_KEY", undefined);
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const fakePool = { query: vi.fn(), connect: vi.fn(), on: vi.fn() } as unknown as Pool;
+  const store = new PostgresRoomAuthorityStore(fakePool);
+
+  await expect(store.dispatchRoomNotifications("00000000-0000-4000-8000-000000000120")).resolves.toBeUndefined();
+  await expect(notifyAfterCommit(store, "00000000-0000-4000-8000-000000000120")).resolves.toBeUndefined();
+  expect(warn).not.toHaveBeenCalled();
 });

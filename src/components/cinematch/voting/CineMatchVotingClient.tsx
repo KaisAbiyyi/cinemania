@@ -13,8 +13,6 @@ import {
 } from "@/lib/realtime/roomRealtime";
 import type { SafeRoomSnapshot, RoomSessionViewer } from "@/lib/server/room/roomSnapshot";
 
-const PUBLIC_REALTIME_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const PUBLIC_REALTIME_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 const TERMINAL_HTTP = new Set([401, 403, 404, 410]);
 
 export function isTerminalVotingAccessFailure(error: unknown): boolean {
@@ -204,22 +202,9 @@ export function CineMatchVotingClient({ roomId }: { roomId: string }) {
     actionsRef.current = createRoomActions({ roomId, accept: safeAccept, resync: safeResync });
 
     const init = async () => {
-      if (!PUBLIC_REALTIME_URL || !PUBLIC_REALTIME_KEY) {
-        if (!cancelled && epochRef.current === epoch) {
-          setStatus("closed");
-          setError("Realtime public configuration is unavailable. Voting is paused.");
-        }
-        try { await fetchSnapshot(epoch); } catch (err) {
-          if (!cancelled && epochRef.current === epoch) setError(err instanceof Error ? err.message : "Room snapshot unavailable");
-        }
-        if (!cancelled && epochRef.current === epoch) setLoading(false);
-        return;
-      }
       try {
         const handle = await startRoomRealtime({
           roomId,
-          supabaseUrl: PUBLIC_REALTIME_URL,
-          publishableKey: PUBLIC_REALTIME_KEY,
           onSnapshot: safeAccept,
           onStatus: (value) => {
             if (cancelled || epochRef.current !== epoch || revokedRef.current) return;
@@ -256,7 +241,7 @@ export function CineMatchVotingClient({ roomId }: { roomId: string }) {
           return;
         }
         setStatus("closed");
-        setError(err instanceof Error ? err.message : "Unable to subscribe to room updates");
+        setError(err instanceof Error ? err.message : "Unable to synchronize room updates");
         // Display an authenticated card only if this fresh GET still authorizes it.
         try { await fetchSnapshot(epoch); } catch { /* keep error or revocation state */ }
       } finally {
@@ -321,6 +306,7 @@ export function CineMatchVotingClient({ roomId }: { roomId: string }) {
           if (revokedRef.current || !actionsRef.current) throw new Error("Room authorization is not available.");
           const result = await actionsRef.current.vote(input);
           if (!result.ok && TERMINAL_HTTP.has(result.status)) revoke(result.status, epoch);
+          else if (result.ok) void realtimeRef.current?.pollNow();
           return result;
         }}
         onResync={resyncWithSnapshot}

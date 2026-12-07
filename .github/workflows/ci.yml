@@ -74,58 +74,11 @@ jobs:
       - name: Run API Integration Tests
         run: npm run test:integration
 
-  local-supabase-realtime:
-    name: Local Supabase Realtime Qualification
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: ".nvmrc"
-          cache: "npm"
-          cache-dependency-path: |
-            package-lock.json
-            scripts/local-supabase/package-lock.json
-
-      - name: Install application dependencies
-        run: npm ci
-
-      - name: Install Chromium for the two-instance qualification probe
-        run: npx playwright install --with-deps chromium
-
-      - name: Install isolated local Supabase harness
-        run: npm ci --prefix scripts/local-supabase
-
-      - name: Verify Gate B Next.js process shutdown on Linux
-        run: node --test tests/local-supabase/next-instance-shutdown.test.cjs
-
-      - name: Run local-stack safety guards
-        run: npm --prefix scripts/local-supabase run test:guards
-
-      - name: Start loopback-only Supabase and apply exact-HEAD migrations
-        run: npm --prefix scripts/local-supabase run start -- --commit "$GITHUB_SHA"
-
-      - name: Qualify real local Realtime authorization, outbox worker faults, and two-instance recovery
-        run: |
-          npm --prefix scripts/local-supabase run test:rls-ws
-          node --conditions=react-server --import tsx tests/local-supabase/outbox-worker-qualification.ts
-          npm --prefix scripts/local-supabase run test:two-instances
-
-      - name: Stop isolated Supabase stack
-        if: always()
-        run: npm --prefix scripts/local-supabase run stop
-
   build:
     name: Next.js Production Build
     runs-on: ubuntu-latest
     env:
       TMDB_API_RAT: "TMDB_SECRET_SENTINEL_BUILD_MARKER_999"
-      SUPABASE_SECRET_KEY: "supabase-publisher-synthetic-build-sentinel"
-      SUPABASE_SERVICE_ROLE_KEY: "supabase-service-role-synthetic-build-sentinel"
-      SUPABASE_JWT_SECRET: "supabase-jwt-synthetic-build-sentinel"
       DATABASE_URL: "postgresql://sentinel:database-synthetic-build-sentinel@127.0.0.1:1/sentinel"
       YOUTUBE_API_KEY: "youtube-synthetic-build-sentinel"
       CINEMATCH_REQUIRE_BUNDLE_SENTINELS: "true"
@@ -183,6 +136,9 @@ jobs:
 
       - name: Fresh migration 001-006, RLS/role checks, rollback 006-001, re-apply
         run: npm run test:cine028:migrations -- --out cine028-artifacts/migration-rehearsal.json
+
+      - name: Fresh blank Neon-equivalent migration runner rehearsal (idempotent 001-006, non-superuser)
+        run: node scripts/db/verify-neon-migrate.cjs
 
       - name: Build Next.js application (production)
         run: npm run build

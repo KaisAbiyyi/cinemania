@@ -40,9 +40,6 @@ vi.mock("@/components/cinematch/voting/CineMatchVotingPanel", () => ({
   ),
 }));
 
-vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://unit-example.supabase.co");
-vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "unit-public-key");
-
 const { CineMatchVotingClient } = await import("@/components/cinematch/voting/CineMatchVotingClient");
 
 function exampleSnapshot(version = 1) {
@@ -88,7 +85,7 @@ beforeEach(() => {
     config.onStatus("live");
     const handle = Object.assign(
       async () => { closeCalls++; },
-      { resync: async () => undefined, accept: () => true, status: () => "live" },
+      { resync: async () => undefined, pollNow: async () => undefined, accept: () => true, status: () => "live" },
     );
     return handle;
   });

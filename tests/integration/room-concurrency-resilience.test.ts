@@ -315,19 +315,24 @@ describe("CINE-019 reconnect, duplicate request and stale-tab resilience (API + 
     });
   });
 
-  it("keeps the room authoritative when many tabs hit snapshots, votes and the realtime capability at once", async () => {
+  it("keeps the room authoritative when many tabs hit snapshots, votes and the deprecated realtime endpoint at once", async () => {
     const { roomId, roundId, deck, cookies } = await setupStartedRoom(3);
     const card0 = deck[0]!;
-    const work: Array<Promise<{ status: number }>> = [];
+    const activeWork: Array<Promise<{ status: number }>> = [];
+    const deprecatedWork: Array<Promise<{ status: number }>> = [];
     cookies.forEach((cookie, i) => {
       for (let n = 0; n < 4; n++) {
-        work.push(snapshot(roomId, cookie));
-        work.push(vote(roomId, cookie, { roundId, candidateId: card0.candidateId, movieId: card0.movieId, vote: "SKIP", operationId: `storm-${i}` }));
-        work.push(realtimeTokenPost(createSameOriginRequest("POST", `http://localhost:3000/api/rooms/${roomId}/realtime-token`, { cookieHeader: cookie, body: {} }), ctx(roomId)));
+        activeWork.push(snapshot(roomId, cookie));
+        activeWork.push(vote(roomId, cookie, { roundId, candidateId: card0.candidateId, movieId: card0.movieId, vote: "SKIP", operationId: `storm-${i}` }));
+        deprecatedWork.push(realtimeTokenPost(createSameOriginRequest("POST", `http://localhost:3000/api/rooms/${roomId}/realtime-token`, { cookieHeader: cookie, body: {} }), ctx(roomId)));
       }
     });
-    const results = await Promise.all(work);
-    expect(results.map((r) => r.status).filter((s) => s !== 200)).toEqual([]);
+    const [activeResults, deprecatedResults] = await Promise.all([
+      Promise.all(activeWork),
+      Promise.all(deprecatedWork),
+    ]);
+    expect(activeResults.map((r) => r.status).filter((s) => s !== 200)).toEqual([]);
+    expect(deprecatedResults.map((r) => r.status).filter((s) => s !== 410)).toEqual([]);
     inspect(sqlitePath, (db) => {
       expect(count(db, "SELECT COUNT(*) AS c FROM votes WHERE room_id = ?;", roomId)).toBe(3);
       const version = count(db, "SELECT state_version AS c FROM rooms WHERE id = ?;", roomId);

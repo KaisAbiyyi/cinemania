@@ -22,6 +22,7 @@
     "test:bundle-secrets": "vitest run tests/build/bundle-secret-scan.test.ts --config vitest.build.config.mts",
     "realtime:worker": "tsx --conditions=react-server scripts/realtime-worker.ts",
     "rooms:sweep": "tsx --conditions=react-server scripts/room-lifecycle-sweep.ts",
+    "db:migrate": "node scripts/db/migrate-neon.cjs",
     "test:cine028:migrations": "node scripts/cine028/migration-rehearsal.cjs",
     "test:cine028:rehearsal": "node scripts/cine028/runtime-rehearsal.cjs"
   },

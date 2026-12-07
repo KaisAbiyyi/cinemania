@@ -273,6 +273,16 @@ function isLoopbackHost(hostname: string): boolean {
   return lower === "localhost" || lower === "127.0.0.1" || lower === "::1" || lower === "[::1]";
 }
 
+function isSupabaseHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return lower.endsWith(".supabase.co") || lower.endsWith(".supabase.com");
+}
+
+function isNeonHost(hostname: string): boolean {
+  const lower = hostname.trim().toLowerCase();
+  return lower.endsWith(".neon.tech");
+}
+
 function resolvePoolMax(host: string, port: number): number {
   const configured = process.env.CINEMATCH_PG_POOL_MAX?.trim();
   if (!configured) {
@@ -313,28 +323,28 @@ export function resolvePostgresPoolConfig(): ResolvedPostgresConfig | null {
     }
 
     const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase();
-    const caCert = loadSupabaseCaCertIfPresent();
-    const shouldVerifyCa =
-      !isLoopbackHost(parsed.hostname) &&
-      sslMode !== "disable" &&
-      (Boolean(caCert) || parsed.hostname.endsWith(".supabase.co") || parsed.hostname.endsWith(".supabase.com"));
+    const isSupabase = isSupabaseHost(parsed.hostname);
+    const isNeon = isNeonHost(parsed.hostname);
+    const caCert = isSupabase ? loadSupabaseCaCertIfPresent() : undefined;
+
+    let ssl: PoolConfig["ssl"] = undefined;
+    if (!isLoopbackHost(parsed.hostname) && sslMode !== "disable") {
+      if (isSupabase) {
+        ssl = caCert
+          ? { rejectUnauthorized: true, ca: caCert, servername: parsed.hostname }
+          : { rejectUnauthorized: true, servername: parsed.hostname };
+      } else if (isNeon || sslMode === "require" || sslMode === "verify-full" || sslMode === "verify-ca") {
+        // Neon and standard cloud PostgreSQL use public system CA roots; never override with Supabase's CA.
+        ssl = { rejectUnauthorized: true, servername: parsed.hostname };
+      }
+    }
 
     const max = resolvePoolMax(parsed.hostname, Number(parsed.port || 5432));
     const poolConfig: PoolConfig = {
       connectionString: databaseUrl,
       max,
       connectionTimeoutMillis: 10000,
-      ...(shouldVerifyCa && caCert
-        ? {
-            ssl: {
-              rejectUnauthorized: true,
-              ca: caCert,
-              servername: parsed.hostname,
-            },
-          }
-        : sslMode === "require" || sslMode === "verify-full"
-          ? { ssl: { rejectUnauthorized: true, servername: parsed.hostname } }
-          : {}),
+      ...(ssl ? { ssl } : {}),
     };
 
     const fingerprint = crypto.createHash("sha256").update(`url:${databaseUrl}:${max}`).digest("hex");
@@ -364,11 +374,12 @@ export function resolvePostgresPoolConfig(): ResolvedPostgresConfig | null {
     const pgUser = process.env.SUPABASE_PG_USER?.trim() || "postgres";
     const pgDatabase = process.env.SUPABASE_PG_DATABASE?.trim() || "postgres";
     const sslMode = process.env.SUPABASE_PG_SSLMODE?.trim().toLowerCase();
-    const caCert = loadSupabaseCaCertIfPresent();
+    const isSupabase = isSupabaseHost(pgHost);
+    const caCert = isSupabase ? loadSupabaseCaCertIfPresent() : undefined;
 
     let ssl: PoolConfig["ssl"] = undefined;
     if (sslMode !== "disable" && !isLoopbackHost(pgHost)) {
-      if (!caCert && (pgHost.endsWith(".supabase.co") || pgHost.endsWith(".supabase.com"))) {
+      if (!caCert && isSupabase) {
         throw new CapabilityAuthError(
           500,
           "DATABASE_CONFIG_INVALID",
@@ -883,9 +894,11 @@ export class PostgresRoomAuthorityStore implements RoomAuthorityStore {
   }
 
   async dispatchRoomNotifications(roomId: string): Promise<void> {
-    const url = process.env.SUPABASE_URL;
-    const secret = process.env.SUPABASE_SECRET_KEY;
-    if (!url || !secret) throw new Error("Realtime publisher configuration missing");
+    const url = process.env.SUPABASE_URL?.trim();
+    const secret = process.env.SUPABASE_SECRET_KEY?.trim();
+    // HTTP adaptive polling is the primary production sync mechanism; when no external
+    // Supabase Realtime publisher is configured, post-commit notification dispatch is a clean no-op.
+    if (!url || !secret) return;
     if (this.publisher?.url !== url || this.publisher.secret !== secret) {
       this.publisher = { url, secret, send: createSupabasePublisher(url, secret) };
     }

@@ -2,12 +2,16 @@ import type { NextRequest } from "next/server";
 import { assertSameOriginCsrf } from "@/lib/server/auth/csrfGuard";
 import { enforceRoomRateLimit } from "@/lib/server/auth/roomRateLimit";
 import { readBoundedJson } from "@/lib/server/auth/requestBody";
-import { requireRoomActor, mintSupabaseRealtimeJwt } from "@/lib/server/auth/roomAuth";
+import { requireRoomActor } from "@/lib/server/auth/roomAuth";
 import { handleGuestApiError, privateJsonResponse } from "@/lib/server/auth/guestResponse";
 import { getRoomAuthorityStore } from "@/lib/server/room/roomStore";
 import { observeRoomOperation } from "@/lib/server/observability/roomMetrics";
 
-/** Returns a short-lived room-bound listen capability, never a server key. */
+/**
+ * Deprecated Supabase Realtime token endpoint (GH-120).
+ * CineMatch uses HTTP adaptive polling against GET /api/rooms/[roomId] and no longer requires
+ * SUPABASE_JWT_SECRET in production. Security guards remain enforced; authorized callers receive 410 Gone.
+ */
 export async function POST(request: NextRequest, context: { params: Promise<{ roomId: string }> }) {
   return observeRoomOperation("realtime_token", async (obs) => {
     try {
@@ -18,8 +22,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ro
       await readBoundedJson(request);
       const actor = await requireRoomActor(request, roomId, getRoomAuthorityStore());
       obs.setRoomId(actor.room.id);
-      const token = mintSupabaseRealtimeJwt(actor, { ttlSeconds: 60 });
-      return privateJsonResponse({ token }, 200);
+      return privateJsonResponse(
+        {
+          error: "REALTIME_TRANSPORT_DEPRECATED",
+          message:
+            "Supabase Realtime transport has been replaced by HTTP adaptive polling. Poll GET /api/rooms/[roomId] instead.",
+        },
+        410
+      );
     } catch (error) {
       return handleGuestApiError(error);
     }

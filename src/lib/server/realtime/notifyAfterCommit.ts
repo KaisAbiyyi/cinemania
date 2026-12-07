@@ -5,7 +5,12 @@ export async function notifyAfterCommit(store: { dispatchRoomNotifications?: (ro
   try {
     await store.dispatchRoomNotifications(roomId);
   } catch (error) {
-    // The committed row remains pending for the independent worker (or another fast-path attempt).
+    // When running in HTTP adaptive polling mode without an external Supabase publisher,
+    // missing publisher configuration is expected and must not spam error logs.
+    if (error instanceof Error && error.message === "Realtime publisher configuration missing") {
+      return;
+    }
+    // The committed row remains pending for any optional external worker (or another fast-path attempt).
     // Sanitized category only (no message, SQL or room identifiers) so lock contention can be told
     // apart from provider transport failures in logs.
     console.warn("Room notification dispatch failed; retry remains pending.", JSON.stringify({ category: dispatchFailureCategory(error) }));
