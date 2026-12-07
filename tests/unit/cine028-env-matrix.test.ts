@@ -13,14 +13,20 @@ const MATRIX = fs.readFileSync(path.join(ROOT, "docs/ops/production-env-matrix.m
 
 type EnvClass = "public" | "server-secret" | "server-config" | "platform" | "test-only";
 
-function parseMatrix(): Map<string, EnvClass> {
+type MatrixEntry = { cls: EnvClass; required: string };
+
+function parseMatrixEntries(): Map<string, MatrixEntry> {
   const section = MATRIX.slice(MATRIX.indexOf("## Matrix"), MATRIX.indexOf("## Vercel scoping rules"));
-  const rows = new Map<string, EnvClass>();
+  const rows = new Map<string, MatrixEntry>();
   for (const line of section.split("\n")) {
-    const m = /^\| `([A-Z0-9_]+)` \| (public|server-secret|server-config|platform|test-only) \|/.exec(line);
-    if (m) rows.set(m[1], m[2] as EnvClass);
+    const m = /^\| `([A-Z0-9_]+)` \| (public|server-secret|server-config|platform|test-only) \| ([^|]+) \|/.exec(line);
+    if (m) rows.set(m[1], { cls: m[2] as EnvClass, required: m[3].trim() });
   }
   return rows;
+}
+
+function parseMatrix(): Map<string, EnvClass> {
+  return new Map([...parseMatrixEntries()].map(([name, entry]) => [name, entry.cls]));
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -52,11 +58,41 @@ function referencedEnvNames(): Map<string, string[]> {
 }
 
 describe("CINE-028 production environment matrix", () => {
+  const entries = parseMatrixEntries();
   const matrix = parseMatrix();
   const referenced = referencedEnvNames();
 
   it("parses a non-trivial matrix", () => {
-    expect(matrix.size).toBeGreaterThanOrEqual(30);
+    expect(matrix.size).toBeGreaterThanOrEqual(28);
+  });
+
+  it("requires zero Supabase variables in production and drops NEXT_PUBLIC_SUPABASE_* from app source", () => {
+    expect(matrix.has("NEXT_PUBLIC_SUPABASE_URL")).toBe(false);
+    expect(matrix.has("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")).toBe(false);
+    expect(referenced.has("NEXT_PUBLIC_SUPABASE_URL")).toBe(false);
+    expect(referenced.has("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")).toBe(false);
+
+    const requiredSecrets = [...entries]
+      .filter(([, entry]) => entry.cls === "server-secret" && /\byes\b/i.test(entry.required))
+      .map(([name]) => name)
+      .sort();
+    expect(requiredSecrets).toEqual([
+      "CINEMATCH_CAPABILITY_SECRET",
+      "DATABASE_URL",
+      "IPINFO_TOKEN",
+      "TMDB_API_RAT",
+      "YOUTUBE_API_KEY",
+    ]);
+
+    const supabaseRequired = [...entries]
+      .filter(([name, entry]) => name.includes("SUPABASE") && /\byes\b/i.test(entry.required))
+      .map(([name]) => name);
+    expect(supabaseRequired).toEqual([]);
+
+    const supabaseSdkImports = walk(path.join(ROOT, "src")).filter((file) =>
+      fs.readFileSync(file, "utf8").includes("@supabase/supabase-js")
+    );
+    expect(supabaseSdkImports).toEqual([]);
   });
 
   it("documents every environment variable the server, worker and sweep read", () => {

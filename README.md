@@ -5,9 +5,9 @@
 
 CineMatch is a modern movie decision and discovery platform built on **Next.js 16.4.5 (Turbopack)**, **Node.js 24 LTS**, **React 19**, and **Tailwind CSS v4**.
 
-The repository is currently organized across two key architectural horizons:
-1. **Implemented Foundation (Operational Today):** A high-performance movie & TV discovery catalog featuring 29 UI pages, 27 secure server-side API route handlers on the Node.js runtime, a hardened server-only TMDB client (CINE-006), comprehensive synthetic mock fixtures for offline development, and a strict 5-job automated CI pipeline (CINE-004).
-2. **Target Collaborative Engine (Design & Implementation in Progress):** An authoritative server-side room coordinator, anonymous guest session capabilities, frozen rosters, 20-title group decks, confidential binary voting, and unanimous consensus matching, specified in [ADR-002](docs/adr/ADR-002-cinematch-product-contract-and-room-architecture.md) and [ADR-003](docs/adr/ADR-003-realtime-and-persistence-architecture.md) and actively being developed across tasks CINE-011 through CINE-020.
+The repository powers two integrated pillars on **Vercel Serverless + Neon PostgreSQL + HTTP Adaptive Polling**:
+1. **Discovery Catalog:** A high-performance movie & TV discovery catalog featuring 29 UI pages, secure server-side API route handlers on the Node.js runtime, a hardened server-only TMDB client (CINE-006), synthetic mock fixtures for offline development, and a multi-job automated CI pipeline (zero Docker Supabase dependency).
+2. **Authoritative Collaborative Engine (CineMatch):** An authoritative server-side room coordinator backed by **Neon PostgreSQL** (`DATABASE_URL`), HMAC guest session capabilities (`CINEMATCH_CAPABILITY_SECRET`), frozen 2–5 player rosters, 20-title group decks, immutable confidential voting, unanimous consensus matching, and **HTTP Adaptive Polling** (2 s visible / 8 s hidden + immediate refresh after local mutations).
 
 ---
 
@@ -23,7 +23,7 @@ The upcoming collaborative matching engine is governed by strict functional inva
 - **Unanimous Match Consensus:** A match is achieved if and only if **100% of the frozen roster** votes `LIKE` on a title. The first unanimous title triggers an instant celebration screen with watch provider details. If all 20 titles are exhausted without unanimous consensus, the room transitions to `NO_MATCH`.
 - **Server Authority & Idempotency:** All state transitions and vote tallies are processed server-side with idempotency keys (`roomId:participantId:movieId`). Multi-tenant rooms are strictly isolated.
 
-*Note: ADR-002 and ADR-003 define these target specifications; backend room lifecycle, Supabase Realtime synchronization, and PostgreSQL persistence are actively under development in CINE-011–020.*
+*Note: As of GH-120, production runs entirely on **Vercel Serverless + Neon PostgreSQL + HTTP Adaptive Polling** with zero Supabase runtime dependency and no external outbox worker VM.*
 
 ---
 
@@ -55,9 +55,9 @@ flowchart TD
         MockInterceptor[Synthetic TMDB Mock Interceptor mock_tmdb.cjs]
     end
 
-    subgraph TargetBackend [Target Realtime Engine - In Development CINE-011-020]
-        RoomEngine[Room Coordinator & State Machine]
-        RealtimeBus[(Supabase Realtime / Postgres Outbox)]
+    subgraph TargetBackend [Production CineMatch Authority - Vercel + Neon]
+        RoomEngine[Room Coordinator & Adaptive HTTP Polling /api/rooms/*]
+        NeonDB[(Neon PostgreSQL Pooled Authority)]
     end
 
     App <--> RSC
@@ -72,7 +72,8 @@ flowchart TD
     GeoProxy --> IPInfo
     YTProxy --> YouTubeAPI
 
-    App -.->|Target Planned Flow| TargetBackend
+    App <-->|HTTP Adaptive Polling 2s/8s| RoomEngine
+    RoomEngine --> NeonDB
 ```
 
 For complete technical specifications, data flows, and route tables, see the [System Architecture & Route Catalog](docs/architecture/system-overview.md).
@@ -164,17 +165,38 @@ When active, the interceptor intercepts outbound requests to `api.themoviedb.org
 
 ---
 
-## 6. Environment Variables & Omission Behavior
+## 6. Production Deployment (Vercel + Neon PostgreSQL) & Environment Variables
 
-The application tracks exactly **5 environment identifiers**. Never commit real API keys to version control.
+Production runs 100% on **Vercel Serverless Functions** + **Neon PostgreSQL** with **HTTP Adaptive Polling** (no Supabase project or external outbox worker VM required). See [docs/ops/production-env-matrix.md](docs/ops/production-env-matrix.md) and [docs/ops/runbook-deploy-rollback-dr.md](docs/ops/runbook-deploy-rollback-dr.md) for the complete operational runbook.
 
-| Identifier | Scope | Required | Default / Fallback | Omission Behavior & Actionable Error |
+### Applying Database Migrations to Neon
+
+Run the idempotent migration runner (`scripts/db/migrate-neon.cjs`) against your Neon `DATABASE_URL` before deploying a release with new schema changes. The runner automatically provisions minimal compatibility roles/schemas (`anon`, `authenticated`, `service_role`, `auth`, `realtime`) on blank Neon databases and tracks applied SHA-256 checksums in `public.schema_migrations`:
+
+```bash
+# 1. Inspect pending migrations without modifying the database (read-only):
+DATABASE_URL="postgresql://neondb_owner:<password>@<ep-host>.aws.neon.tech/neondb?sslmode=require" \
+  npm run db:migrate -- --dry-run
+
+# 2. Apply migrations 001–006 atomically (requires explicit host confirmation guard):
+DATABASE_URL="postgresql://neondb_owner:<password>@<ep-host>.aws.neon.tech/neondb?sslmode=require" \
+  npm run db:migrate -- --confirm-host=<ep-host>.aws.neon.tech
+```
+
+### Required Production Environment Variables
+
+Never commit real secrets to version control. Configure these variables in Vercel **Production** (keep `DATABASE_URL` and `CINEMATCH_CAPABILITY_SECRET` unset on Preview deployments):
+
+| Identifier | Scope | Required in Production | Default / Fallback | Notes |
 | :--- | :---: | :---: | :--- | :--- |
-| `TMDB_API_RAT` | Server | Yes (Live) | `undefined` | **Live Mode:** Upstream TMDB returns HTTP 401 Unauthorized (`Authorization: Bearer undefined`).<br>**Offline Mode:** Fully bypassed when running with synthetic mock fixtures. |
-| `YOUTUBE_API_KEY` | Server | Optional | `undefined` | Route `/api/youtube` returns HTTP 500: `{"error": "Server configuration error"}` when trailer data is requested without a key. |
-| `IPINFO_TOKEN` | Server | Optional | `"YOUR_TOKEN"` | Localhost requests (`127.0.0.1` / `::1`) automatically return `{"region": "US"}` without calling ipinfo.io. |
-| `NEXT_PUBLIC_TMDB_POSTER_URL` | Client | Optional | `https://image.tmdb.org/t/p` | Defaults to TMDB CDN (`https://image.tmdb.org/t/p/w500`). Fallback placeholder rendered if missing. |
-| `NEXT_PUBLIC_IMAGE_BASE_URL` | Client | Optional | `https://image.tmdb.org/t/p` | Defaults to TMDB CDN for backdrop banners (`DetailBackBanner.tsx`). |
+| `DATABASE_URL` | Server Secret | **Yes (Hard Fail)** | SQLite in local dev only | Neon pooled PostgreSQL URI (`?sslmode=require`). Uses standard system CA TLS. |
+| `CINEMATCH_CAPABILITY_SECRET` | Server Secret | **Yes (Hard Fail)** | Dev fallback only | 32-byte HMAC secret for guest session cookies and rate-limit buckets. |
+| `TMDB_API_RAT` | Server Secret | Yes (Live) | `undefined` | TMDB v4 Bearer token. Bypassed in offline mock fixture mode. |
+| `YOUTUBE_API_KEY` | Server Secret | Yes (Trailers) | `undefined` | Route `/api/youtube` returns HTTP 500 if omitted. |
+| `IPINFO_TOKEN` | Server Secret | Yes (Region) | Localhost `US` fallback | Required for external IP region detection in `/api/geolocation`. |
+| `NEXT_PUBLIC_SITE_URL` | Public | **Yes (Production)** | `undefined` | Canonical origin (`https://<domain>`). Leave unset on Vercel Preview. |
+| `NEXT_PUBLIC_TMDB_POSTER_URL` | Public | Optional | `https://image.tmdb.org/t/p` | TMDB CDN base URL for posters. |
+| `NEXT_PUBLIC_IMAGE_BASE_URL` | Public | Optional | `https://image.tmdb.org/t/p` | TMDB CDN base URL for backdrops. |
 
 ---
 
@@ -205,8 +227,13 @@ All commands match `package.json` and are verified against clean checkouts:
 | :--- | :--- | :--- |
 | `npm ci` | Clean dependency install | Exit 0; 432 packages deterministically installed |
 | `npx tsc --noEmit` | TypeScript typecheck | Exit 0; 0 errors across 56 endpoints |
-| `npm run lint` | ESLint flat config audit | Exit 0; 0 errors, 27 triaged compiler warnings |
-| `npm run build` | Next.js Turbopack build | Exit 0; compiles and statically prerenders 24 routes |
+| `npm run lint` | ESLint flat config audit | Exit 0 |
+| `npm run typecheck` | TypeScript typecheck (`tsc --noEmit`) | Exit 0 |
+| `npm test` | Vitest unit & integration suite | Exit 0 |
+| `npm run db:migrate -- --dry-run` | Neon PostgreSQL idempotent migration runner | Inspects/applies `001`–`006` with `--confirm-host` guard |
+| `npm run test:cine028:migrations` | Disposable PostgreSQL migration & rollback rehearsal | Exit 0 |
+| `npm run build` | Next.js Turbopack production build | Exit 0 |
+| `npm run test:bundle-secrets` | Client bundle secret leak gate | Exit 0 (zero secrets in `.next/static`) |
 | `npm run dev` | Local development server | Runs Turbopack on `http://localhost:3000` |
 | `npm run start` | Production server | Serves compiled `.next` build |
 
