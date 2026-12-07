@@ -1,6 +1,16 @@
 import { Pool, type PoolConfig } from "pg";
 
-const CONNECTION_CODES = new Set(["ECONNRESET", "ECONNREFUSED", "EPIPE", "ETIMEDOUT", "08006", "57P01"]);
+const CONNECTION_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "EPIPE",
+  "ETIMEDOUT",
+  "08003",
+  "08006",
+  "57P01",
+  "57P02",
+  "57P03",
+]);
 
 export function createPostgresPool(config: PoolConfig, component: "room" | "outbox_worker" | "staging_inspector"): Pool {
   const pool = new Pool(config);
